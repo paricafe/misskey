@@ -14,6 +14,7 @@ import {
 	noteEvents,
 	resetNoteReactionOutboxForTest,
 	revalidateUnsubscribedNotes,
+	scheduleUnsubscribedNoteRevalidation,
 	submitNoteReaction,
 	useNoteCapture,
 } from '@/composables/use-note-capture.js';
@@ -688,7 +689,7 @@ test.each(['picker', 'pill'])('switches reactions optimistically at 0ms from the
 		'notes/reactions/create',
 		{ noteId: note.id, reaction: '😆' },
 		undefined,
-		undefined,
+		expect.any(AbortSignal),
 		expect.objectContaining({
 			idempotencyKey: expect.any(String),
 			timeoutMs: expect.any(Number),
@@ -788,7 +789,7 @@ test('coalesces rapid in-flight reaction switches and hydrates pending localStor
 		'notes/reactions/delete',
 		{ noteId: baseNote.id },
 		undefined,
-		undefined,
+		expect.any(AbortSignal),
 		expect.objectContaining({ idempotencyKey: expect.any(String), silent: true }),
 	);
 
@@ -1374,45 +1375,52 @@ test('R1 & NC4: preserves live reactions and poll votes across >64 offscreen ren
 		oldApp.mount(document.createElement('div'));
 		mountedApps.push(oldApp);
 
-		showOld.value = false;
-		await nextTick();
-		showOld.value = true;
-		await nextTick();
-		for (let i = 0; i < 6; i++) await Promise.resolve();
-		expect(partialCountForOld).toBe(1);
+		await new Promise((resolve) => window.setTimeout(resolve, 120));
+		vi.useFakeTimers();
+		try {
+			showOld.value = false;
+			await nextTick();
+			showOld.value = true;
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(150);
+			expect(partialCountForOld).toBe(1);
 
-		noteEvents.emit('pollVoted:hour-old-1', { userId: 'viewer', choice: 1 });
-		expect(oldView.$appearNote.pollChoices[1]).toEqual({ text: 'Opt 2', votes: 1, isVoted: true });
+			noteEvents.emit('pollVoted:hour-old-1', { userId: 'viewer', choice: 1 });
+			expect(oldView.$appearNote.pollChoices[1]).toEqual({ text: 'Opt 2', votes: 1, isVoted: true });
 
-		showDeferred.resolve({
-			...oldNote,
-			text: 'Edited hour-old note',
-			updatedAt: '2026-03-15T08:20:00.000Z',
-			poll: {
-				expiresAt: null,
-				multiple: false,
-				choices: [
-					{ text: 'Opt 1', votes: 0, isVoted: false },
-					{ text: 'Opt 2', votes: 0, isVoted: false },
-				],
-			},
-		});
-		for (let i = 0; i < 6; i++) await Promise.resolve();
-		expect(oldView.appearNote.text).toBe('Edited hour-old note');
-		expect(oldView.$appearNote.pollChoices[1]).toEqual({ text: 'Opt 2', votes: 1, isVoted: true });
+			showDeferred.resolve({
+				...oldNote,
+				text: 'Edited hour-old note',
+				updatedAt: '2026-03-15T08:20:00.000Z',
+				poll: {
+					expiresAt: null,
+					multiple: false,
+					choices: [
+						{ text: 'Opt 1', votes: 0, isVoted: false },
+						{ text: 'Opt 2', votes: 0, isVoted: false },
+					],
+				},
+			});
+			for (let i = 0; i < 6; i++) await Promise.resolve();
+			expect(oldView.appearNote.text).toBe('Edited hour-old note');
+			expect(oldView.$appearNote.pollChoices[1]).toEqual({ text: 'Opt 2', votes: 1, isVoted: true });
 
-		showDeferred = Promise.withResolvers<Misskey.entities.Note>();
-		showDeferred.resolve({
-			...oldNote,
-			text: 'Edited hour-old note',
-			updatedAt: '2026-03-15T08:20:00.000Z',
-		});
-		showOld.value = false;
-		await nextTick();
-		showOld.value = true;
-		await nextTick();
-		for (let i = 0; i < 6; i++) await Promise.resolve();
-		expect(partialCountForOld).toBe(2);
+			showDeferred = Promise.withResolvers<Misskey.entities.Note>();
+			showDeferred.resolve({
+				...oldNote,
+				text: 'Edited hour-old note',
+				updatedAt: '2026-03-15T08:20:00.000Z',
+			});
+			await vi.advanceTimersByTimeAsync(20_100);
+			showOld.value = false;
+			await nextTick();
+			showOld.value = true;
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(150);
+			expect(partialCountForOld).toBe(2);
+		} finally {
+			vi.useRealTimers();
+		}
 
 		oldApp.unmount();
 		mountedApps.splice(mountedApps.indexOf(oldApp), 1);
@@ -1559,4 +1567,149 @@ test('revalidateUnsubscribedNotes honors caller updatedAt baselines, deduplicate
 
 	globalEvents.emit('noteDeleted', rootNote.id);
 	expect(mergeLiveNoteCapture(leafNote).threadRoot).toBeNull();
+});
+
+test('coalesces scheduled unsubscribed revalidation, enforces cooldown, pauses when hidden, and skips connected WS subscriptions', async () => {
+	vi.useFakeTimers();
+	mocks.realtimeMode = true;
+	const calls: string[][] = [];
+	vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
+		if (endpoint === 'notes/show-partial-bulk') {
+			const ids = (data as { noteIds: string[] }).noteIds;
+			calls.push(ids);
+			return ids.map((id) => ({
+				id,
+				reactions: {},
+				reactionEmojis: {},
+				repliesCount: 0,
+				renoteCount: 0,
+			})) as never;
+		}
+		return [] as never;
+	});
+
+	const origVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+	const setVisibility = (state: DocumentVisibilityState) => {
+		Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+		document.dispatchEvent(new Event('visibilitychange'));
+	};
+
+	const wsCoveredNote = {
+		...makeNote(new Date(Date.now() - 5_000).toISOString()),
+		id: 'ws-covered-note',
+	} as Misskey.entities.Note;
+	const { capture } = mountCapture({ note: wsCoveredNote, mock: false });
+	try {
+		setVisibility('visible');
+		scheduleUnsubscribedNoteRevalidation('ws-covered-note');
+		scheduleUnsubscribedNoteRevalidation('stale-1');
+		scheduleUnsubscribedNoteRevalidation('stale-2');
+		await vi.advanceTimersByTimeAsync(120);
+		expect(calls).toEqual([['stale-1', 'stale-2']]);
+
+		scheduleUnsubscribedNoteRevalidation('stale-1');
+		await vi.advanceTimersByTimeAsync(150);
+		expect(calls).toHaveLength(1);
+
+		await vi.advanceTimersByTimeAsync(20_100);
+		setVisibility('hidden');
+		scheduleUnsubscribedNoteRevalidation('stale-1');
+		scheduleUnsubscribedNoteRevalidation('stale-3');
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(calls).toHaveLength(1);
+
+		setVisibility('visible');
+		await vi.advanceTimersByTimeAsync(200);
+		expect(calls).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(150);
+		expect(calls).toEqual([['stale-1', 'stale-2'], ['stale-1', 'stale-3']]);
+
+		scheduleUnsubscribedNoteRevalidation('evicted-then-resub');
+		mountCapture({ note: { ...makeNote(new Date(Date.now() - 5_000).toISOString()), id: 'evicted-then-resub' }, mock: false });
+		await vi.advanceTimersByTimeAsync(150);
+		expect(calls).toEqual([['stale-1', 'stale-2'], ['stale-1', 'stale-3'], ['evicted-then-resub']]);
+	} finally {
+		capture.dispose();
+		if (origVisibility) {
+			Object.defineProperty(document, 'visibilityState', origVisibility);
+		} else {
+			Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+		}
+		vi.useRealTimers();
+	}
+});
+
+test('adaptive fallback polling relaxes interval, pauses when hidden, backs off on unchanged responses, and resets on diff change', async () => {
+	vi.useFakeTimers();
+	mocks.realtimeMode = false;
+	const calls: Array<{ ids: string[]; options: unknown }> = [];
+	let replyCount = 2;
+	vi.mocked(misskeyApi).mockImplementation(async (endpoint, data, _sig, _tok, options) => {
+		if (endpoint === 'notes/show-partial-bulk') {
+			const ids = (data as { noteIds: string[] }).noteIds;
+			calls.push({ ids, options });
+			return ids.map((id) => ({
+				id,
+				reactions: {},
+				reactionEmojis: {},
+				repliesCount: replyCount,
+				renoteCount: 3,
+			})) as never;
+		}
+		return [] as never;
+	});
+
+	const origVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+	const setVisibility = (state: DocumentVisibilityState) => {
+		Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+		document.dispatchEvent(new Event('visibilitychange'));
+	};
+
+	const freshNote = {
+		...makeNote(new Date(Date.now() - 5_000).toISOString()),
+		id: 'poll-note-1',
+	} as Misskey.entities.Note;
+	setVisibility('visible');
+	const { capture } = mountCapture({ note: freshNote, mock: false });
+	try {
+		await vi.advanceTimersByTimeAsync(19_000);
+		expect(calls).toHaveLength(0);
+
+		await vi.advanceTimersByTimeAsync(1_500);
+		expect(calls).toHaveLength(1);
+		expect(calls[0]!.options).toEqual({ silent: true, priority: 'low' });
+
+		await vi.advanceTimersByTimeAsync(20_500);
+		expect(calls).toHaveLength(2);
+
+		await vi.advanceTimersByTimeAsync(25_000);
+		expect(calls).toHaveLength(2);
+		await vi.advanceTimersByTimeAsync(5_500);
+		expect(calls).toHaveLength(3);
+
+		replyCount = 4;
+		await vi.advanceTimersByTimeAsync(45_500);
+		expect(calls).toHaveLength(4);
+
+		await vi.advanceTimersByTimeAsync(20_500);
+		expect(calls).toHaveLength(5);
+
+		setVisibility('hidden');
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(calls).toHaveLength(5);
+
+		setVisibility('visible');
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(calls).toHaveLength(5);
+		await vi.advanceTimersByTimeAsync(600);
+		expect(calls).toHaveLength(6);
+	} finally {
+		capture.dispose();
+		if (origVisibility) {
+			Object.defineProperty(document, 'visibilityState', origVisibility);
+		} else {
+			Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+		}
+		vi.useRealTimers();
+	}
 });

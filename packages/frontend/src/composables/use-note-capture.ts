@@ -7,7 +7,8 @@ import { effectScope, inject, onUnmounted, reactive, watch } from 'vue';
 import type { EffectScope, Reactive } from 'vue';
 import * as Misskey from 'misskey-js';
 import { EventEmitter } from 'eventemitter3';
-import { createVisibilityAwareInterval } from '@@/js/interval.js';
+import { isNavigatorOnline } from '@@/js/network.js';
+import { detectNetClass } from '@@/js/telemetry/index.js';
 import {
 	applyOverlayNoteReaction,
 	areNoteReactionsEqual,
@@ -112,16 +113,16 @@ function setConfirmedReactionBaseline(noteId: string, reaction: string | null): 
 
 const noteReactionOutbox = createNoteReactionOutbox({
 	getAccountId: () => $i?.id ?? readStoredCurrentAccountId(),
-	sendCreate: async ({ noteId, reaction, idempotencyKey, timeoutMs, keepalive }) => {
-		await misskeyApi('notes/reactions/create', { noteId, reaction }, undefined, undefined, {
+	sendCreate: async ({ noteId, reaction, idempotencyKey, timeoutMs, keepalive, signal }) => {
+		await misskeyApi('notes/reactions/create', { noteId, reaction }, undefined, signal, {
 			idempotencyKey,
 			timeoutMs,
 			keepalive,
 			silent: true,
 		});
 	},
-	sendDelete: async ({ noteId, idempotencyKey, timeoutMs, keepalive }) => {
-		await misskeyApi('notes/reactions/delete', { noteId }, undefined, undefined, {
+	sendDelete: async ({ noteId, idempotencyKey, timeoutMs, keepalive, signal }) => {
+		await misskeyApi('notes/reactions/delete', { noteId }, undefined, signal, {
 			idempotencyKey,
 			timeoutMs,
 			keepalive,
@@ -166,7 +167,21 @@ export function resetNoteReactionOutboxForTest(): void {
 	recentlyDeletedNoteIds.clear();
 	pendingRevalidationIds.clear();
 	inFlightRevalidationIds.clear();
-	pendingRevalidationQueued = false;
+	lastRevalidatedAtByNoteId.clear();
+	if (scheduledRevalidationTimer != null) {
+		window.clearTimeout(scheduledRevalidationTimer);
+		scheduledRevalidationTimer = null;
+	}
+	pollingQueue.clear();
+	if (pollingTimer != null) {
+		window.clearTimeout(pollingTimer);
+		pollingTimer = null;
+	}
+	pollingWakeScheduled = false;
+	pollInFlight = false;
+	consecutiveUnchangedPolls = 0;
+	activeRealtimeConnection = null;
+	syncExpirySweepTimer();
 }
 
 export async function submitNoteReaction(
@@ -279,10 +294,92 @@ type LiveCaptureEntry = {
 const liveCaptures = new Map<string, Set<LiveCaptureEntry>>();
 const RECENT_CAPTURE_SNAPSHOT_MAX = 256;
 const RECENT_CAPTURE_SNAPSHOT_TTL_MS = 1000 * 60 * 5;
+const REVALIDATION_BATCH_WINDOW_MS = 100;
+const REVALIDATION_WAKE_DEBOUNCE_MS = 300;
+const REVALIDATION_COOLDOWN_MS = 20_000;
+const REVALIDATION_SLOW_COOLDOWN_MS = 45_000;
+const REVALIDATION_CACHE_MAX = 1024;
+const REVALIDATION_BATCH_MAX = 100;
 const recentCaptureSnapshots = new Map<string, { data: CaptureSnapshotPatch; updatedAt: number }>();
 const pendingRevalidationIds = new Set<string>();
 const inFlightRevalidationIds = new Set<string>();
-let pendingRevalidationQueued = false;
+const lastRevalidatedAtByNoteId = new Map<string, number>();
+let scheduledRevalidationTimer: number | null = null;
+let revalidationListenersBound = false;
+let activeRealtimeConnection: Misskey.IStream | null = null;
+
+function isPageHidden(): boolean {
+	return typeof window !== 'undefined' && window.document.visibilityState === 'hidden';
+}
+
+function isSlowNetwork(): boolean {
+	return detectNetClass() === 'slow';
+}
+
+function isNoteCoveredByConnectedRealtime(noteId: string): boolean {
+	if (!$i || !store.s.realtimeMode || activeRealtimeConnection == null) return false;
+	if (activeRealtimeConnection.state !== 'connected') return false;
+	return (realtimeCaptures.get(activeRealtimeConnection)?.referenceCounts.get(noteId) ?? 0) > 0;
+}
+
+function recordLastRevalidatedAt(noteId: string, timestamp: number): void {
+	if (lastRevalidatedAtByNoteId.has(noteId)) {
+		lastRevalidatedAtByNoteId.delete(noteId);
+	} else if (lastRevalidatedAtByNoteId.size >= REVALIDATION_CACHE_MAX) {
+		const oldest = lastRevalidatedAtByNoteId.keys().next().value;
+		if (oldest !== undefined) lastRevalidatedAtByNoteId.delete(oldest);
+	}
+	lastRevalidatedAtByNoteId.set(noteId, timestamp);
+}
+
+function clearScheduledRevalidationTimer(): void {
+	if (scheduledRevalidationTimer != null) {
+		window.clearTimeout(scheduledRevalidationTimer);
+		scheduledRevalidationTimer = null;
+	}
+}
+
+function flushScheduledRevalidation(): void {
+	scheduledRevalidationTimer = null;
+	if (isPageHidden() || !isNavigatorOnline() || pendingRevalidationIds.size === 0) return;
+	const batch: string[] = [];
+	for (const id of [...pendingRevalidationIds]) {
+		pendingRevalidationIds.delete(id);
+		if (inFlightRevalidationIds.has(id)) continue;
+		batch.push(id);
+		if (batch.length >= REVALIDATION_BATCH_MAX) break;
+	}
+	if (pendingRevalidationIds.size > 0) {
+		scheduleRevalidationFlush(REVALIDATION_BATCH_WINDOW_MS);
+	}
+	if (batch.length > 0) {
+		void revalidateUnsubscribedNotes(batch);
+	}
+}
+
+function scheduleRevalidationFlush(delayMs: number): void {
+	if (scheduledRevalidationTimer != null || isPageHidden() || !isNavigatorOnline()) return;
+	scheduledRevalidationTimer = window.setTimeout(flushScheduledRevalidation, delayMs);
+}
+
+function handleRevalidationVisibilityOrOnline(): void {
+	if (isPageHidden() || !isNavigatorOnline()) {
+		clearScheduledRevalidationTimer();
+		return;
+	}
+	if (pendingRevalidationIds.size > 0) {
+		clearScheduledRevalidationTimer();
+		scheduleRevalidationFlush(REVALIDATION_WAKE_DEBOUNCE_MS);
+	}
+}
+
+function ensureRevalidationVisibilityListeners(): void {
+	if (revalidationListenersBound || typeof window === 'undefined') return;
+	revalidationListenersBound = true;
+	window.document.addEventListener('visibilitychange', handleRevalidationVisibilityOrOnline);
+	window.addEventListener('online', handleRevalidationVisibilityOrOnline);
+	window.addEventListener('offline', handleRevalidationVisibilityOrOnline);
+}
 
 function reconcileOwnReactionToConfirmed(noteId: string): void {
 	const confirmed = confirmedReactionsByNoteId.get(noteId) ?? null;
@@ -479,6 +576,10 @@ export async function revalidateUnsubscribedNotes(
 				noteIds: chunk,
 			}, undefined, undefined, { silent: true }).catch(() => null);
 			if (!Array.isArray(items) || $i?.id !== expectedAccountId) continue;
+			const completedAt = Date.now();
+			for (const id of chunk) {
+				recordLastRevalidatedAt(id, completedAt);
+			}
 			const foundById = new Map(items.map((item) => [item.id, item]));
 			for (const id of chunk) {
 				if (!foundById.has(id)) {
@@ -626,16 +727,14 @@ export async function revalidateUnsubscribedNotes(
 
 export function scheduleUnsubscribedNoteRevalidation(noteId: string): void {
 	if (!noteId || !$i || !store.s.realtimeMode || inFlightRevalidationIds.has(noteId)) return;
+	if (isNoteCoveredByConnectedRealtime(noteId)) return;
+	const lastAt = lastRevalidatedAtByNoteId.get(noteId);
+	const cooldownMs = isSlowNetwork() ? REVALIDATION_SLOW_COOLDOWN_MS : REVALIDATION_COOLDOWN_MS;
+	if (lastAt !== undefined && (Date.now() - lastAt) < cooldownMs) return;
 	pendingRevalidationIds.add(noteId);
-	if (pendingRevalidationQueued) return;
-	pendingRevalidationQueued = true;
-	queueMicrotask(() => {
-		pendingRevalidationQueued = false;
-		if (pendingRevalidationIds.size === 0) return;
-		const batch = [...pendingRevalidationIds];
-		pendingRevalidationIds.clear();
-		void revalidateUnsubscribedNotes(batch);
-	});
+	ensureRevalidationVisibilityListeners();
+	if (isPageHidden() || !isNavigatorOnline()) return;
+	scheduleRevalidationFlush(REVALIDATION_BATCH_WINDOW_MS);
 }
 
 globalEvents.on('noteUpdated', (updatedNote) => {
@@ -663,6 +762,8 @@ globalEvents.on('noteDeleted', (noteId) => {
 	lastPollMutationSeq.delete(noteId);
 	lastEditMutationSeq.delete(noteId);
 	confirmedReactionsByNoteId.delete(noteId);
+	pendingRevalidationIds.delete(noteId);
+	lastRevalidatedAtByNoteId.delete(noteId);
 	noteReactionOutbox.dropTarget(noteId, $i?.id ?? undefined);
 	noteEvents.emit(`deleted:${noteId}`);
 });
@@ -671,15 +772,155 @@ const fetchEvent = new EventEmitter<{
 	[id: string]: { diff: NoteCaptureDiff; preserveReactions: boolean };
 }>();
 
-const pollingQueue = new Map<string, {
+type PollingQueueEntry = {
 	referenceCount: number;
 	lastAddedAt: number;
-}>();
+	createdAtMs: number;
+	signature: string | null;
+};
+
+const pollingQueue = new Map<string, PollingQueueEntry>();
 
 const AUTO_CAPTURE_TTL_MS = 1000 * 60 * 5;
 const EXPIRY_SWEEP_INTERVAL_MS = 30_000;
+const CAPTURE_MAX = 30;
+const POLLING_BASE_MIN_MS = 20_000;
+const POLLING_BASE_MID_MS = 30_000;
+const POLLING_BASE_SLOW_MS = 45_000;
+const POLLING_OLD_NOTE_AGE_MS = 120_000;
+const POLLING_MIN_RELAXED_MS = 30_000;
+const POLLING_MAX_INTERVAL_MS = 90_000;
+const POLLING_WAKE_DEBOUNCE_MS = 1_500;
 const autoSubscribedExpirations = new Set<() => void>();
 let expirySweepTimer: number | null = null;
+let pollingTimer: number | null = null;
+let pollingWakeScheduled = false;
+let pollInFlight = false;
+let consecutiveUnchangedPolls = 0;
+let pollingListenersBound = false;
+
+function resolveBasePollingIntervalMs(): number {
+	return prefer.s.pollingInterval === 1 ? POLLING_BASE_SLOW_MS :
+		prefer.s.pollingInterval === 2 ? POLLING_BASE_MID_MS :
+		POLLING_BASE_MIN_MS;
+}
+
+function getActivePollingEntries(now: number): Array<[string, PollingQueueEntry]> {
+	return [...pollingQueue.entries()]
+		.filter(([id, entry]) => (now - entry.lastAddedAt < AUTO_CAPTURE_TTL_MS) && !isNoteCoveredByConnectedRealtime(id))
+		.sort(([a], [b]) => (a > b ? -1 : 1))
+		.slice(0, CAPTURE_MAX);
+}
+
+function computeNextPollingDelayMs(now: number, entries: Array<[string, PollingQueueEntry]>): number {
+	let interval = resolveBasePollingIntervalMs();
+	if (isSlowNetwork()) {
+		interval = Math.max(POLLING_MIN_RELAXED_MS, Math.round(interval * 1.5));
+	}
+	if (entries.length > 0 && entries.every(([, entry]) => (now - entry.createdAtMs) > POLLING_OLD_NOTE_AGE_MS)) {
+		interval = Math.max(POLLING_MIN_RELAXED_MS, interval);
+	}
+	if (consecutiveUnchangedPolls > 0) {
+		interval = Math.round(interval * Math.min(3, 1.5 ** consecutiveUnchangedPolls));
+	}
+	return Math.min(POLLING_MAX_INTERVAL_MS, interval);
+}
+
+function clearPollingTimer(): void {
+	if (pollingTimer != null) {
+		window.clearTimeout(pollingTimer);
+		pollingTimer = null;
+	}
+	pollingWakeScheduled = false;
+}
+
+function executePollingTick(): void {
+	pollingTimer = null;
+	pollingWakeScheduled = false;
+	if (isPageHidden() || !isNavigatorOnline() || pollInFlight || pollingQueue.size === 0) return;
+
+	const now = Date.now();
+	const activeEntries = getActivePollingEntries(now);
+	if (activeEntries.length === 0) {
+		if (pollingQueue.size > 0) scheduleNextPoll();
+		return;
+	}
+	const ids = activeEntries.map(([id]) => id);
+	const pollSeq = reactionMutationSeq;
+	pollInFlight = true;
+	misskeyApi('notes/show-partial-bulk', {
+		noteIds: ids,
+	}, undefined, undefined, {
+		silent: true,
+		priority: 'low',
+	}).then((items) => {
+		if (!Array.isArray(items)) return;
+		let sawBaseline = false;
+		let anyChanged = false;
+		for (const item of items) {
+			const rawPartial = item as typeof item & { updatedAt?: string | null };
+			const sig = `${item.repliesCount}:${item.renoteCount}:${rawPartial.updatedAt ?? ''}:${JSON.stringify(item.reactions)}`;
+			const entry = pollingQueue.get(item.id);
+			if (entry) {
+				if (entry.signature !== null) {
+					sawBaseline = true;
+					if (entry.signature !== sig) {
+						anyChanged = true;
+					}
+				}
+				entry.signature = sig;
+			}
+			const preserveReactions = noteReactionOutbox.isPending(item.id, $i?.id ?? undefined) || (lastReactionMutationSeq.get(item.id) ?? 0) > pollSeq;
+			fetchEvent.emit(item.id, {
+				diff: {
+					reactions: item.reactions,
+					reactionEmojis: item.reactionEmojis,
+					repliesCount: item.repliesCount,
+					renoteCount: item.renoteCount,
+				},
+				preserveReactions,
+			});
+		}
+		if (anyChanged) {
+			consecutiveUnchangedPolls = 0;
+		} else if (sawBaseline) {
+			consecutiveUnchangedPolls += 1;
+		}
+	}).catch(() => null).finally(() => {
+		pollInFlight = false;
+		if (pollingQueue.size > 0 && !isPageHidden() && isNavigatorOnline()) {
+			scheduleNextPoll();
+		}
+	});
+}
+
+function scheduleNextPoll(delayOverrideMs?: number): void {
+	if (pollingQueue.size === 0 || isPageHidden() || !isNavigatorOnline() || pollInFlight) return;
+	if (delayOverrideMs === undefined && pollingTimer != null) return;
+	clearPollingTimer();
+	const now = Date.now();
+	const delayMs = delayOverrideMs ?? computeNextPollingDelayMs(now, getActivePollingEntries(now));
+	pollingWakeScheduled = delayOverrideMs !== undefined;
+	pollingTimer = window.setTimeout(executePollingTick, delayMs);
+}
+
+function handlePollingVisibilityOrOnline(): void {
+	if (isPageHidden() || !isNavigatorOnline()) {
+		clearPollingTimer();
+		return;
+	}
+	if (pollingQueue.size > 0 && !pollInFlight && !pollingWakeScheduled) {
+		scheduleNextPoll(POLLING_WAKE_DEBOUNCE_MS);
+	}
+}
+
+function ensurePollingVisibilityListeners(): void {
+	if (pollingListenersBound || typeof window === 'undefined') return;
+	pollingListenersBound = true;
+	window.document.addEventListener('visibilitychange', handlePollingVisibilityOrOnline);
+	window.addEventListener('online', handlePollingVisibilityOrOnline);
+	window.addEventListener('offline', handlePollingVisibilityOrOnline);
+}
 
 function runExpirySweep(): void {
 	const now = Date.now();
@@ -690,6 +931,10 @@ function runExpirySweep(): void {
 		if (entry.referenceCount <= 0 || now - entry.lastAddedAt >= AUTO_CAPTURE_TTL_MS) {
 			pollingQueue.delete(id);
 		}
+	}
+	if (pollingQueue.size === 0) {
+		clearPollingTimer();
+		consecutiveUnchangedPolls = 0;
 	}
 	syncExpirySweepTimer();
 }
@@ -706,20 +951,26 @@ function syncExpirySweepTimer(): void {
 }
 
 function pollingEnqueue(note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>) {
-	if (pollingQueue.has(note.id)) {
-		const data = pollingQueue.get(note.id)!;
+	ensurePollingVisibilityListeners();
+	const existing = pollingQueue.get(note.id);
+	if (existing) {
 		pollingQueue.set(note.id, {
-			...data,
-			referenceCount: data.referenceCount + 1,
+			...existing,
+			referenceCount: existing.referenceCount + 1,
 			lastAddedAt: Date.now(),
 		});
 	} else {
+		const parsedCreatedAt = Date.parse(note.createdAt);
 		pollingQueue.set(note.id, {
 			referenceCount: 1,
 			lastAddedAt: Date.now(),
+			createdAtMs: Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : Date.now(),
+			signature: null,
 		});
+		consecutiveUnchangedPolls = 0;
 	}
 	syncExpirySweepTimer();
+	scheduleNextPoll();
 }
 
 function pollingDequeue(note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>) {
@@ -734,44 +985,12 @@ function pollingDequeue(note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>) {
 			referenceCount: data.referenceCount - 1,
 		});
 	}
+	if (pollingQueue.size === 0) {
+		clearPollingTimer();
+		consecutiveUnchangedPolls = 0;
+	}
 	syncExpirySweepTimer();
 }
-
-const CAPTURE_MAX = 30;
-const MIN_POLLING_INTERVAL = 1000 * 10;
-const POLLING_INTERVAL =
-	prefer.s.pollingInterval === 1 ? MIN_POLLING_INTERVAL * 1.5 * 1.5 :
-	prefer.s.pollingInterval === 2 ? MIN_POLLING_INTERVAL * 1.5 :
-	prefer.s.pollingInterval === 3 ? MIN_POLLING_INTERVAL :
-	MIN_POLLING_INTERVAL;
-
-createVisibilityAwareInterval(() => {
-	const ids = [...pollingQueue.entries()]
-		.filter(([k, v]) => Date.now() - v.lastAddedAt < 1000 * 60 * 5)
-		.map(([k, v]) => k)
-		.sort((a, b) => (a > b ? -1 : 1))
-		.slice(0, CAPTURE_MAX);
-
-	if (ids.length === 0) return;
-
-	const pollSeq = reactionMutationSeq;
-	misskeyApi('notes/show-partial-bulk', {
-		noteIds: ids,
-	}).then((items) => {
-		for (const item of items) {
-			const preserveReactions = noteReactionOutbox.isPending(item.id, $i?.id ?? undefined) || (lastReactionMutationSeq.get(item.id) ?? 0) > pollSeq;
-			fetchEvent.emit(item.id, {
-				diff: {
-					reactions: item.reactions,
-					reactionEmojis: item.reactionEmojis,
-					repliesCount: item.repliesCount,
-					renoteCount: item.renoteCount,
-				},
-				preserveReactions,
-			});
-		}
-	});
-}, POLLING_INTERVAL);
 
 function pollingSubscribe(props: {
 	note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>;
@@ -923,6 +1142,7 @@ function realtimeSubscribe(props: {
 }): () => void {
 	const id = props.note.id;
 	const connection = useStream();
+	activeRealtimeConnection = connection;
 	let capture = realtimeCaptures.get(connection);
 	if (capture == null) {
 		const referenceCounts = new Map<Misskey.entities.Note['id'], number>();
