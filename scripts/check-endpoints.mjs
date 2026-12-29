@@ -745,6 +745,7 @@ function collectAllErrorIds(repoRoot) {
 }
 
 const NON_OPENAPI_META_KEYS = new Set([
+	'allowGet',
 	'allowWhenSuspended',
 	'cacheSec',
 	'errors',

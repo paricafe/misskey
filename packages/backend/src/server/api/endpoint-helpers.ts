@@ -45,6 +45,9 @@ export function chartEndpoint<const TRes extends Schema, const TTags extends rea
 		readonly host?: { readonly type: 'string' };
 		readonly userId?: { readonly type: 'string'; readonly format: 'misskey:id' };
 	},
+	metaOptions?: {
+		readonly cacheSec?: number;
+	},
 ): EndpointDef {
 	const extraKey = extra ? (Object.keys(extra)[0] as 'host' | 'userId') : undefined;
 	const paramDef = {
@@ -58,7 +61,7 @@ export function chartEndpoint<const TRes extends Schema, const TTags extends rea
 		required: (extraKey ? ['span', extraKey] : ['span']) as readonly ('span' | 'host' | 'userId')[],
 	};
 	return defineEndpoint(
-		{ tags, res, allowGet: true, cacheSec: 60 * 60 },
+		{ tags, res, allowGet: true, cacheSec: metaOptions?.cacheSec ?? 60 * 60 },
 		paramDef,
 		async (ps, _me, ctx) => {
 			const arg = extraKey ? (ps as Record<string, unknown>)[extraKey] : undefined;

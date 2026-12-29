@@ -424,6 +424,9 @@ describe('Pakki Batch 5 white-screen, ErrorBoundary, and null-safety hardening',
 					return { id: 'u1', isSuspended: false, moderationNote: '', approved: true };
 				}
 				if (endpoint === 'admin/get-user-ips') return [];
+				return [];
+			}) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async (endpoint: string) => {
 				if (endpoint === 'stats') {
 					return {
 						notesCount: 1,
@@ -435,9 +438,8 @@ describe('Pakki Batch 5 white-screen, ErrorBoundary, and null-safety hardening',
 						driveUsageRemote: 0,
 					};
 				}
-				return [];
-			}) as PakkiApiRuntime['request'],
-			requestGet: vi.fn(async () => ({})) as PakkiApiRuntime['requestGet'],
+				return {};
+			}) as PakkiApiRuntime['requestGet'],
 			connectChannel: vi.fn(() => ({
 				on: vi.fn(),
 				off: vi.fn(),

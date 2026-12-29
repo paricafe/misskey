@@ -269,6 +269,12 @@ describe('Pakki Batch 5B.1 Admin Overview & Infra Pages', () => {
 		};
 
 		const requestGet: PakkiApiRuntime['requestGet'] = async <T = unknown>(endpoint: string) => {
+			if (endpoint === 'stats') {
+				return { notesCount: 500, originalNotesCount: 250, usersCount: 100, originalUsersCount: 40, reactionsCount: 99, instances: 12, driveUsageLocal: 0, driveUsageRemote: 0 } as T;
+			}
+			if (endpoint === 'charts/active-users') {
+				return { read: [10, 12, 14, 15, 16, 17, 18], write: [4, 5, 6, 7, 8, 9, 10], readWrite: [8, 9, 10, 11, 12, 13, 14] } as T;
+			}
 			if (endpoint === 'get-online-users-count') return { count: 7 } as T;
 			if (endpoint === 'charts/users') return { local: { total: [40, 35], inc: [5, 0], dec: [0, 0] }, remote: { total: [60, 55], inc: [5, 0], dec: [0, 0] } } as T;
 			if (endpoint === 'charts/notes') return { local: { total: [250, 238], inc: [12, 0], dec: [0, 0] }, remote: { total: [250, 250], inc: [0, 0], dec: [0, 0] } } as T;

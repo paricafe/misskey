@@ -176,6 +176,7 @@ export async function pakkiApi<T = unknown>(
 
 	const bodyText = JSON.stringify(body);
 	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
+	const isIdempotentMutation = !isReadOnly && Boolean(options?.idempotencyKey && !options?.keepalive);
 	if (!isReadOnly) {
 		pakkiIntentPrefetchStore.clear();
 		pakkiReadDeduplicator.clear();
@@ -205,7 +206,8 @@ export async function pakkiApi<T = unknown>(
 				},
 				{
 					timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
-					retryable: isReadOnly,
+					retryable: isReadOnly || isIdempotentMutation,
+					...(isIdempotentMutation ? { maxRetries: 2, maxTransportRetries: 2, baseDelayMs: 180 } : {}),
 					fetchImpl: (input, init) => window.fetch(input, init),
 				},
 			);
@@ -278,6 +280,7 @@ export async function pakkiApiGet<T = unknown>(
 				url,
 				{
 					method: 'GET',
+					credentials: 'omit',
 					cache: 'default',
 					signal,
 					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),

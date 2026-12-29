@@ -373,12 +373,15 @@ describe('Pakki Batch 5.3 Auth, Welcome, OAuth/MiAuth & Share', () => {
 		const request = vi.fn(async (endpoint: string) => {
 			if (endpoint === 'meta') return { requireSetup: true };
 			if (endpoint === 'admin/accounts/create') return { token: 'admin-tok' };
-			if (endpoint === 'stats') return { originalUsersCount: 42, originalNotesCount: 900 };
-			if (endpoint === 'charts/active-users') return { read: [2, 5, 8], write: [1, 2, 3] };
 			if (endpoint === 'notes/local-timeline') return [];
 			return {};
 		});
-		setPakkiApiRuntime(makeRuntime(request as unknown as PakkiApiRuntime['request'], vi.fn(async () => []) as unknown as PakkiApiRuntime['requestGet']));
+		const requestGet = vi.fn(async (endpoint: string) => {
+			if (endpoint === 'stats') return { originalUsersCount: 42, originalNotesCount: 900 };
+			if (endpoint === 'charts/active-users') return { read: [2, 5, 8], write: [1, 2, 3] };
+			return [];
+		});
+		setPakkiApiRuntime(makeRuntime(request as unknown as PakkiApiRuntime['request'], requestGet as unknown as PakkiApiRuntime['requestGet']));
 
 		const setupBridge = createBridge(createSnapshot({ requireSetup: true }), {
 			refreshInstanceMeta: vi.fn(async () => ({ requireSetup: true }) as unknown as Misskey.entities.MetaDetailed),

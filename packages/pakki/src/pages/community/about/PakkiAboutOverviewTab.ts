@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { host as configHost, version as configVersion } from '@@/js/config.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
-import { pakkiApi } from '../../../core/api-client.js';
+import { pakkiApiGet } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { formatPakkiNumber } from '../../../note/pakki-note-actions.js';
 import { cx, h } from '../../../shell/h.js';
@@ -39,7 +39,7 @@ export function PakkiAboutOverviewTab() {
 	useEffect(() => {
 		let cancelled = false;
 		setStatsLoading(true);
-		void pakkiApi<InstanceStatsResponse>('stats', {})
+		void pakkiApiGet<InstanceStatsResponse>('stats')
 			.then((res) => {
 				if (!cancelled) {
 					setStats(res);

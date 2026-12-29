@@ -203,7 +203,7 @@ export const publicMetaEndpoints = {
 		return { machine: os.hostname(), cpu: { model: os.cpus()[0].model, cores: os.cpus().length }, mem: { total: memStats.total }, fs: { total: fsStats[0].size, used: fsStats[0].used } };
 	}),
 	'stats': defineEndpoint({
-		requireCredential: false, tags: ['meta'],
+		requireCredential: false, tags: ['meta'], allowGet: true, cacheSec: 300,
 		res: s.obj({ notesCount: s.num(), originalNotesCount: s.num(), usersCount: s.num(), originalUsersCount: s.num(), reactionsCount: s.num(), instances: s.num(), activeUsersCount: s.numO(), driveUsageLocal: s.num(), driveUsageRemote: s.num() }),
 	}, p.obj({}, []), async (_ps, _me, ctx) => {
 		const [notesChart, usersChart, reactionsCount, instances, activeUsersCount] = await Promise.all([

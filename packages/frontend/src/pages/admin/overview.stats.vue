@@ -306,7 +306,7 @@ const clientBreakdownCells = computed(() => {
 
 onMounted(async () => {
 	const [_stats, _onlineUsersCount, _clientStats, _telemetrySummary] = await Promise.all([
-		misskeyApi('stats', {}),
+		misskeyApiGet('stats'),
 		misskeyApiGet('get-online-users-count').then(res => res.count),
 		misskeyApi('admin/client-usage-stats', {}).catch(() => null),
 		misskeyApi('admin/telemetry/summary', { range: '24h' }).catch(() => null),
@@ -318,11 +318,11 @@ onMounted(async () => {
 
 	misskeyApiGet('charts/users', { limit: 2, span: 'day' }).then(chart => {
 		usersComparedToThePrevDay.value = _stats.originalUsersCount - chart.local.total[1];
-	});
+	}).catch(() => {});
 
 	misskeyApiGet('charts/notes', { limit: 2, span: 'day' }).then(chart => {
 		notesComparedToThePrevDay.value = _stats.originalNotesCount - chart.local.total[1];
-	});
+	}).catch(() => {});
 
 	fetching.value = false;
 });

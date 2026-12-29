@@ -250,15 +250,17 @@ describe('Pakki Batch 5A Route Registration', () => {
 				if (endpoint === 'meta') {
 					return { name: 'Misskey', serverRules: [] };
 				}
+				return [];
+			}) as unknown as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async (endpoint: string) => {
 				if (endpoint === 'stats') {
 					return { originalUsersCount: 12, originalNotesCount: 34 };
 				}
 				if (endpoint === 'charts/active-users') {
 					return { readWrite: [], read: [], write: [], registeredWithinWeek: [], registeredWithinMonth: [], registeredWithinYear: [] };
 				}
-				return [];
-			}) as unknown as PakkiApiRuntime['request'],
-			requestGet: vi.fn(async () => ({})) as unknown as PakkiApiRuntime['requestGet'],
+				return {};
+			}) as unknown as PakkiApiRuntime['requestGet'],
 			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
 			subscribeNote: () => () => {},
 		};

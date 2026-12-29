@@ -74,7 +74,7 @@ export function OverviewStats() {
 		void (async () => {
 			try {
 				const [_stats, onlineRes, _clientStats, _telemetrySummary] = await Promise.all([
-					pakkiApi<Misskey.entities.StatsResponse>('stats', {}),
+					pakkiApiGet<Misskey.entities.StatsResponse>('stats'),
 					pakkiApiGet<{ count?: number }>('get-online-users-count'),
 					pakkiApi<Misskey.entities.AdminClientUsageStatsResponse>('admin/client-usage-stats', {}).catch(() => null),
 					pakkiApi<Misskey.entities.AdminTelemetrySummaryResponse>('admin/telemetry/summary', { range: '24h' }).catch(() => null),
@@ -396,7 +396,7 @@ export function OverviewActiveUsers() {
 		let cancelled = false;
 		setFetching(true);
 
-		void pakkiApi<Misskey.entities.ChartsActiveUsersResponse>('charts/active-users', {
+		void pakkiApiGet<Misskey.entities.ChartsActiveUsersResponse>('charts/active-users', {
 			limit: 7,
 			span: 'day',
 		}).then((raw) => {
@@ -462,7 +462,7 @@ export function OverviewHeatmap() {
 
 		const load = async (): Promise<number[]> => {
 			if (src === 'active-users') {
-				const raw = await pakkiApi<Misskey.entities.ChartsActiveUsersResponse>('charts/active-users', { limit, span: 'day' });
+				const raw = await pakkiApiGet<Misskey.entities.ChartsActiveUsersResponse>('charts/active-users', { limit, span: 'day' });
 				return Array.isArray(raw?.readWrite) ? raw.readWrite : [];
 			}
 			if (src === 'notes') {

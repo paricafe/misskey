@@ -600,6 +600,7 @@ describe('Pakki Batch 5.2 community, channels & server pages', () => {
 				if (ep === 'emojis') {
 					return { emojis: [{ name: 'blobcat', aliases: ['cat'], category: 'Animals', url: 'https://example.com/blobcat.png' }] };
 				}
+				if (ep === 'stats') return { originalUsersCount: 42, originalNotesCount: 999 };
 				if (ep === 'emoji') {
 					return {
 						id: 'e1', name: 'blobcat', aliases: ['cat'], category: 'Animals', host: null,

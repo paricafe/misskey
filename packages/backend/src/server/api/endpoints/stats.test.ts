@@ -32,4 +32,22 @@ describe('stats', () => {
 		expect(usersCount).toHaveBeenCalledTimes(1);
 		expect(usersCount.mock.calls[0][0]).toMatchObject({ cache: { id: 'stats_active_users_30d_v1', milliseconds: 3600000 } });
 	});
+
+	test('exposes public GET metadata with short cacheSec on stats, charts/active-users, and hashtags/trend', () => {
+		expect(endpointRegistry['stats'].meta).toMatchObject({
+			allowGet: true,
+			cacheSec: 300,
+		});
+		expect(endpointRegistry['stats'].meta.requireCredential).not.toBe(true);
+		expect(endpointRegistry['charts/active-users'].meta).toMatchObject({
+			allowGet: true,
+			cacheSec: 300,
+		});
+		expect(endpointRegistry['charts/active-users'].meta.requireCredential).not.toBe(true);
+		expect(endpointRegistry['hashtags/trend'].meta).toMatchObject({
+			allowGet: true,
+			cacheSec: 60,
+		});
+		expect(endpointRegistry['hashtags/trend'].meta.requireCredential).not.toBe(true);
+	});
 });

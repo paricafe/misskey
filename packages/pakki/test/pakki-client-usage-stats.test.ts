@@ -95,6 +95,18 @@ describe('Pakki OverviewStats client & UI distribution card', () => {
 		};
 
 		const requestGet: PakkiApiRuntime['requestGet'] = async <T = unknown>(endpoint: string) => {
+			if (endpoint === 'stats') {
+				return {
+					notesCount: 500,
+					originalNotesCount: 250,
+					usersCount: 100,
+					originalUsersCount: 40,
+					reactionsCount: 99,
+					instances: 12,
+					driveUsageLocal: 0,
+					driveUsageRemote: 0,
+				} as T;
+			}
 			if (endpoint === 'get-online-users-count') return { count: 12 } as T;
 			if (endpoint === 'emojis') return { emojis: [] } as T;
 			return {} as T;
@@ -160,6 +172,18 @@ describe('Pakki OverviewStats client & UI distribution card', () => {
 		};
 
 		const requestGet: PakkiApiRuntime['requestGet'] = async <T = unknown>(endpoint: string) => {
+			if (endpoint === 'stats') {
+				return {
+					notesCount: 100,
+					originalNotesCount: 80,
+					usersCount: 20,
+					originalUsersCount: 15,
+					reactionsCount: 10,
+					instances: 3,
+					driveUsageLocal: 0,
+					driveUsageRemote: 0,
+				} as T;
+			}
 			if (endpoint === 'get-online-users-count') return { count: 4 } as T;
 			if (endpoint === 'emojis') return { emojis: [] } as T;
 			return {} as T;

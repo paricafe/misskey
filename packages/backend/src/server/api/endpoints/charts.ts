@@ -22,7 +22,7 @@ import { p } from '@/misc/schema-dsl.js';
 import { chartEndpoint } from '@/server/api/endpoint-helpers.js';
 
 export const chartsEndpoints = {
-	'charts/active-users': chartEndpoint(['charts', 'users'], getJsonSchema(activeUsersSchema), c => c.activeUsersChart),
+	'charts/active-users': chartEndpoint(['charts', 'users'], getJsonSchema(activeUsersSchema), c => c.activeUsersChart, undefined, { cacheSec: 300 }),
 	'charts/ap-request': chartEndpoint(['charts'], getJsonSchema(apRequestSchema), c => c.apRequestChart),
 	'charts/drive': chartEndpoint(['charts', 'drive'], getJsonSchema(driveSchema), c => c.driveChart),
 	'charts/federation': chartEndpoint(['charts'], getJsonSchema(federationSchema), c => c.federationChart),

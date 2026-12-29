@@ -233,7 +233,7 @@ export function PakkiAboutChartsTab() {
 
 		const run = async (): Promise<number[]> => {
 			if (heatmapSrc === 'active-users') {
-				const raw = await pakkiApi<Misskey.entities.ChartsActiveUsersResponse>('charts/active-users', { limit, span: 'day' });
+				const raw = await pakkiApiGet<Misskey.entities.ChartsActiveUsersResponse>('charts/active-users', { limit, span: 'day' });
 				return raw.readWrite;
 			}
 			if (heatmapSrc === 'notes') {

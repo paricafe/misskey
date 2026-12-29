@@ -89,10 +89,10 @@ export function PakkiWelcomePage() {
 	useEffect(() => {
 		if (requireSetup || !showActivities) return undefined;
 		let cancelled = false;
-		void pakkiApi<Misskey.entities.StatsResponse>('stats', {}).then((res) => {
+		void pakkiApiGet<Misskey.entities.StatsResponse>('stats').then((res) => {
 			if (!cancelled) setStats(res);
 		}).catch(() => {});
-		void pakkiApi<Misskey.entities.ChartsActiveUsersResponse>('charts/active-users', {
+		void pakkiApiGet<Misskey.entities.ChartsActiveUsersResponse>('charts/active-users', {
 			limit: 30,
 			span: 'day',
 		}).then((res) => {
