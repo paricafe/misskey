@@ -9,8 +9,49 @@ import type { AccountWithToken } from '@/runtime/session.js';
 import { setPreferenceSyncEnabled, startPakkiPreferenceSync } from '@/host/preference-sync.js';
 import { pakkiToast } from '@/overlays/PakkiOverlayHost.js';
 import { emitGlobalEvent } from '@/runtime/global-events.js';
-import { cloudBackup, commitPref, getPakkiPreferencesProfile, getPref, getPrefMeta, reloadPreferencesFromStorage, resetAnyPref, restoreCloudBackup, setAccountOverride } from '@/runtime/preferences.js';
+import {
+	cloudBackup,
+	commitPref,
+	getPakkiPreferencesProfile,
+	getPref,
+	getPrefMeta,
+	getStoreVal,
+	hydrateLegacyAccountDeviceStore,
+	reloadPreferencesFromStorage,
+	resetAnyPref,
+	restoreCloudBackup,
+	setAccountOverride,
+	setRememberedPublishState,
+	setStoreVal,
+	subscribeAnyStore,
+	subscribeStoreKey,
+} from '@/runtime/preferences.js';
 import { setAccount } from '@/runtime/session.js';
+
+const hydrateMocks = vi.hoisted(() => ({
+	idbGet: null as null | ((key: string) => Promise<unknown>),
+	readLegacyAccountDeviceFields: null as null | ((accountId: string) => Promise<unknown>),
+}));
+
+vi.mock('@/runtime/idb.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/runtime/idb.js')>();
+	return {
+		...actual,
+		idbGet: (key: string) => (hydrateMocks.idbGet ? hydrateMocks.idbGet(key) : actual.idbGet(key)),
+	};
+});
+
+vi.mock('@/runtime/legacy-device-sync.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/runtime/legacy-device-sync.js')>();
+	return {
+		...actual,
+		readLegacyAccountDeviceFields: (accountId: string) => (
+			hydrateMocks.readLegacyAccountDeviceFields
+				? hydrateMocks.readLegacyAccountDeviceFields(accountId)
+				: actual.readLegacyAccountDeviceFields(accountId)
+		),
+	};
+});
 
 vi.mock('@/overlays/PakkiOverlayHost.js', () => ({
 	pakkiToast: vi.fn(),
@@ -67,6 +108,8 @@ describe('Pakki account preference sync', () => {
 	});
 
 	afterEach(() => {
+		hydrateMocks.idbGet = null;
+		hydrateMocks.readLegacyAccountDeviceFields = null;
 		stop();
 		setAccount(null);
 		vi.clearAllMocks();
@@ -384,5 +427,75 @@ describe('Pakki account preference sync', () => {
 		commitPref('keepCw', false);
 		await tick(500);
 		expect(registry['pakki:keepCw']).toMatchObject({ value: false });
+	});
+
+	it('notifies accountTokens/accountInfos subscribers after async hydration and does not overwrite concurrent local writes', async () => {
+		const accountStateDeferred = Promise.withResolvers<{
+			accountTokens?: Record<string, string>;
+			accountInfos?: Record<string, unknown>;
+		} | undefined>();
+		const legacyDeferred = Promise.withResolvers<{ visibility?: string; localOnly?: boolean } | null>();
+		hydrateMocks.idbGet = () => accountStateDeferred.promise;
+		hydrateMocks.readLegacyAccountDeviceFields = () => legacyDeferred.promise;
+
+		const tokenSpy = vi.fn();
+		const infoSpy = vi.fn();
+		const visSpy = vi.fn();
+		const anySpy = vi.fn();
+		const unsubs = [
+			subscribeStoreKey('accountTokens', tokenSpy),
+			subscribeStoreKey('accountInfos', infoSpy),
+			subscribeStoreKey('visibility', visSpy),
+			subscribeAnyStore(anySpy),
+		];
+		try {
+			const hydratedPromise = hydrateLegacyAccountDeviceStore();
+			accountStateDeferred.resolve({
+				accountTokens: { a: 'hydrated-token' },
+				accountInfos: { a: { id: 'a' } },
+			});
+			legacyDeferred.resolve({ visibility: 'followers', localOnly: true });
+			await hydratedPromise;
+
+			expect(getStoreVal('accountTokens')).toEqual({ a: 'hydrated-token' });
+			expect(getStoreVal('accountInfos')).toEqual({ a: { id: 'a' } });
+			expect(getStoreVal('visibility')).toBe('followers');
+			expect(getStoreVal('localOnly')).toBe(true);
+			expect(tokenSpy).toHaveBeenCalledTimes(1);
+			expect(infoSpy).toHaveBeenCalledTimes(1);
+			expect(visSpy).toHaveBeenCalledTimes(1);
+			expect(anySpy).toHaveBeenCalledTimes(1);
+
+			reloadPreferencesFromStorage();
+			tokenSpy.mockClear();
+			infoSpy.mockClear();
+			visSpy.mockClear();
+			anySpy.mockClear();
+
+			const accountStateDeferred2 = Promise.withResolvers<{
+				accountTokens?: Record<string, string>;
+				accountInfos?: Record<string, unknown>;
+			} | undefined>();
+			const legacyDeferred2 = Promise.withResolvers<{ visibility?: string; localOnly?: boolean } | null>();
+			hydrateMocks.idbGet = () => accountStateDeferred2.promise;
+			hydrateMocks.readLegacyAccountDeviceFields = () => legacyDeferred2.promise;
+
+			const raceHydratePromise = hydrateLegacyAccountDeviceStore();
+			setStoreVal('accountTokens', { a: 'local-new-token' });
+			setRememberedPublishState('specified', true);
+			accountStateDeferred2.resolve({
+				accountTokens: { a: 'stale-idb-token' },
+				accountInfos: { a: { id: 'a-idb' } },
+			});
+			legacyDeferred2.resolve({ visibility: 'home', localOnly: false });
+			await raceHydratePromise;
+
+			expect(getStoreVal('accountTokens')).toEqual({ a: 'local-new-token' });
+			expect(getStoreVal('accountInfos')).toEqual({ a: { id: 'a-idb' } });
+			expect(getStoreVal('visibility')).toBe('specified');
+			expect(getStoreVal('localOnly')).toBe(true);
+		} finally {
+			for (const unsub of unsubs) unsub();
+		}
 	});
 });

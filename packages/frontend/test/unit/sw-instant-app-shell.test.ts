@@ -25,6 +25,7 @@ import {
 	SW_SHELL_HIT_META_TAG,
 	extractHtmlShellVersion,
 	isChannelHandleRedirectCandidate,
+	isCleanRootNavigation,
 	isEligibleForAppShellFallback,
 	isSsrContextDeepLinkPath,
 	mergePreservedAppShellHeaders,
@@ -620,8 +621,26 @@ describe('SW network-first boot shell helpers', () => {
 		}, 'example.com')).toBe(false);
 		expect(isValidSwBootPrefetchDescriptor({
 			...validDescriptor,
-			timeline: { ...validDescriptor.timeline, endpoint: 'antennas/notes' },
+			timeline: { ...validDescriptor.timeline, endpoint: 'antennas/notes', key: 'classic:u1:antennas/notes:[["limit",15]]' },
+		}, 'example.com')).toBe(true);
+		expect(isValidSwBootPrefetchDescriptor({
+			...validDescriptor,
+			timeline: { ...validDescriptor.timeline, endpoint: 'i/notifications', key: 'classic:u1:i/notifications:[["limit",15]]' },
 		}, 'example.com')).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/`), ORIGIN)).toBe(true);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/timeline`), ORIGIN)).toBe(true);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?utm_source=tg&utm_medium=social`), ORIGIN)).toBe(true);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/timeline?fbclid=abc&gclid=def`), ORIGIN)).toBe(true);
+		expect(isCleanRootNavigation(new URL('https://evil.example/'), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?pwa_handoff=1`), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?__mk_sw_bypass=1`), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?loginId=u1`), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?safemode=true`), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?ui=pakki`), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?pakki=standalone`), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?zen=1`), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/timeline?src=local`), ORIGIN)).toBe(false);
+		expect(isCleanRootNavigation(new URL(`${ORIGIN}/?unknown=1`), ORIGIN)).toBe(false);
 		expect(isValidSwBootPrefetchDescriptor({
 			...validDescriptor,
 			timeline: { ...validDescriptor.timeline, body: { i: 'leak' } },

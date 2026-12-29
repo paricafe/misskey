@@ -1065,6 +1065,7 @@ export async function purgeAccountTimelineSnapshots(host: string, accountId: str
 	rawBaselinesByScope.delete(accountScope);
 	notifyPurgeListeners(accountScope);
 	if (!canUseTimelineSnapshotStorage()) return;
+	if (resolvedSnapshotDb === null && cachedDbPromise === null) return;
 	const db = await openSnapshotDb();
 	if (!db) return;
 	const all = await getAllRecords(db);
@@ -1079,6 +1080,7 @@ export async function clearAllTimelineSnapshots(): Promise<void> {
 	rawBaselinesByScope.clear();
 	notifyPurgeListeners(null);
 	if (!canUseTimelineSnapshotStorage()) return;
+	if (resolvedSnapshotDb === null && cachedDbPromise === null) return;
 	const db = await openSnapshotDb();
 	if (!db) return;
 	await new Promise<void>((resolve) => {
@@ -1092,6 +1094,16 @@ export async function clearAllTimelineSnapshots(): Promise<void> {
 			resolve();
 		}
 	});
+}
+
+export function cleanupLegacyTimelineSnapshotDatabase(): void {
+	if (typeof window === 'undefined' || !window.indexedDB || typeof window.indexedDB.deleteDatabase !== 'function') {
+		return;
+	}
+	try {
+		window.indexedDB.deleteDatabase(TIMELINE_SNAPSHOT_DB_NAME);
+	} catch {
+	}
 }
 
 export function deleteTimelineSnapshotDatabase(): Promise<void> {

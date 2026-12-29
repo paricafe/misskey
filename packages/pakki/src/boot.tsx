@@ -12,8 +12,9 @@ import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';
 import { createElement, Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { apiUrl, host, isSafeMode } from '@@/js/config.js';
+import { apiUrl, isSafeMode } from '@@/js/config.js';
 import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
+import { cleanupLegacyTimelineSnapshotDatabase } from '@@/js/timeline-snapshot-cache.js';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
 	claimSwBootTimelinePrefetch,
@@ -578,7 +579,7 @@ async function bootPakki(): Promise<void> {
 		const token = account?.token ?? null;
 		const descriptor: SwBootPrefetchDescriptor = {
 			v: 1,
-			host,
+			host: window.location.host,
 			ui: 'pakki',
 			accountId: account?.id ?? null,
 			token,
@@ -596,7 +597,12 @@ async function bootPakki(): Promise<void> {
 		void idbSet(SW_BOOT_DESCRIPTOR_IDB_KEY, descriptor).catch(() => {});
 	};
 
-	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
+	const deviceStoreHydration = hydrateLegacyAccountDeviceStore().catch(() => {});
+	if (isTimelineRoutePath()) {
+		await initI18n();
+	} else {
+		await Promise.all([initI18n(), deviceStoreHydration]);
+	}
 	if (!(await waitForBootCssReady())) {
 		clearPakkiBootTimelinePrefetch();
 		stopModuleLoadWatch();
@@ -686,6 +692,7 @@ async function bootPakki(): Promise<void> {
 		deferCollectors: true,
 		version: PAKKI_VERSION,
 		apiUrl,
+		mediaProxy: getInstance()?.mediaProxy ?? null,
 		sampleRate: (getInstance() as { clientTelemetrySampleRate?: number } | null)?.clientTelemetrySampleRate ?? 1.0,
 		isDev: _DEV_,
 		getRoutePath: () => getCurrentFullPath(),
@@ -729,6 +736,7 @@ async function bootPakki(): Promise<void> {
 			});
 		}
 		startExperienceTelemetryCollectors();
+		cleanupLegacyTimelineSnapshotDatabase();
 		enqueuePakkiWarmup({
 			id: 'boot:instance-meta',
 			group: 'boot:sync',

@@ -8,7 +8,7 @@ import {
 	buildBootTimelinePrefetchKey,
 	createBootTimelinePrefetchController,
 } from '@@/js/boot-timeline-prefetch.js';
-import { host, isSafeMode } from '@@/js/config.js';
+import { isSafeMode } from '@@/js/config.js';
 import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
@@ -46,6 +46,52 @@ export type ClassicBootTimelineTarget = {
 
 const classicBootTimelinePrefetch = createBootTimelinePrefetchController<Misskey.entities.Note>();
 
+let classicStoreHydrated = false;
+
+export function syncClassicBootTimelineMirror(): void {
+	if (typeof window === 'undefined' || $i == null) return;
+	miLocalStorage.trySetItemAsJson(`miux:classic:tl:${$i.id}`, {
+		src: store.s.tl.src,
+		filter: store.s.tl.filter,
+	});
+}
+
+void Promise.resolve(store.ready).then(() => {
+	classicStoreHydrated = true;
+	syncClassicBootTimelineMirror();
+}).catch(() => {});
+
+function readClassicTimelineBootState(): { src: string; filter: typeof store.s.tl.filter } {
+	if (typeof window !== 'undefined' && $i != null && !classicStoreHydrated) {
+		try {
+			const mirrored = miLocalStorage.getItemAsJson(`miux:classic:tl:${$i.id}`);
+			if (
+				mirrored != null
+				&& typeof mirrored === 'object'
+				&& typeof mirrored.src === 'string'
+				&& mirrored.filter != null
+				&& typeof mirrored.filter === 'object'
+			) {
+				const raw = mirrored.filter as Record<string, unknown>;
+				return {
+					src: mirrored.src,
+					filter: {
+						withRenotes: typeof raw.withRenotes === 'boolean' ? raw.withRenotes : store.s.tl.filter.withRenotes,
+						withReplies: typeof raw.withReplies === 'boolean' ? raw.withReplies : store.s.tl.filter.withReplies,
+						withSensitive: typeof raw.withSensitive === 'boolean' ? raw.withSensitive : store.s.tl.filter.withSensitive,
+						onlyFiles: typeof raw.onlyFiles === 'boolean' ? raw.onlyFiles : store.s.tl.filter.onlyFiles,
+					},
+				};
+			}
+		} catch {
+		}
+	}
+	return {
+		src: store.s.tl.src,
+		filter: store.s.tl.filter,
+	};
+}
+
 export function resolveClassicInitialTimelineTarget(
 	pathname = typeof window !== 'undefined' ? window.location.pathname : '/',
 ): ClassicBootTimelineTarget | null {
@@ -53,7 +99,8 @@ export function resolveClassicInitialTimelineTarget(
 	if (!isTimelineEntry) return null;
 	if ($i == null && !hasCachedInstanceMeta()) return null;
 
-	let src: string = $i ? store.s.tl.src : (isAvailableBasicTimeline('local') ? 'local' : 'global');
+	const bootState = readClassicTimelineBootState();
+	let src: string = $i ? bootState.src : (isAvailableBasicTimeline('local') ? 'local' : 'global');
 	if (isBasicTimeline(src) && !isAvailableBasicTimeline(src)) {
 		const fallback = availableBasicTimelines()[0];
 		if (!fallback) return null;
@@ -62,7 +109,7 @@ export function resolveClassicInitialTimelineTarget(
 	const isEligibleList = Boolean($i) && src.startsWith('list:') && src.length > 'list:'.length;
 	if (!isBasicTimeline(src) && !isEligibleList) return null;
 
-	const rawFilter = store.s.tl.filter;
+	const rawFilter = bootState.filter;
 	const withRenotes = rawFilter.withRenotes;
 	const baseOnlyFiles = rawFilter.onlyFiles;
 	const baseWithReplies = $i ? rawFilter.withReplies : false;
@@ -128,6 +175,9 @@ export function startClassicBootTimelinePrefetch(
 	if (!target) return false;
 	const accountId = $i?.id ?? null;
 	const key = buildBootTimelinePrefetchKey('classic', accountId, target.endpoint, target.data);
+	if (classicBootTimelinePrefetch.hasActiveKey(accountId, key)) {
+		return true;
+	}
 	classicBootTimelinePrefetch.start({
 		key,
 		accountId,
@@ -173,7 +223,7 @@ export async function syncClassicSwBootDescriptor(uiStyle: string | null): Promi
 	const target = (uiStyle === 'deck' || isSafeMode) ? null : resolveClassicInitialTimelineTarget('/timeline');
 	const descriptor: SwBootPrefetchDescriptor = {
 		v: 1,
-		host,
+		host: window.location.host,
 		ui: 'classic',
 		accountId,
 		token,

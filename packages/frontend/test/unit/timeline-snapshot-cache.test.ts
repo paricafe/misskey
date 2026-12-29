@@ -391,7 +391,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(paginator.error.value).toBe(true);
 	});
 
-	test('P1-1: visibility purge invalidates Classic TimelineCacheEntry scope so WS notes cannot write back stale muted notes', async () => {
+	test('P1-1: visibility purge marks Classic TimelineCacheEntry stale and soft-refreshes active entry without writing IDB snapshots', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
 			on: () => {},
@@ -418,11 +418,13 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			feedKey: 'home',
 			filterSig: '1|0|0',
 		});
-		expect(priorLoaded?.notes.map((n) => n.id)).toEqual(['n10']);
+		expect(priorLoaded).toBeNull();
 
+		const callsBeforePurge = vi.mocked(misskeyApi).mock.calls.length;
 		vi.mocked(misskeyApi).mockImplementation(() => new Promise(() => {}));
 		await purgeAccountTimelineSnapshots(host, 'acc-a');
 		expect(isTimelineSnapshotScopeCurrent(scopeBefore)).toBe(false);
+		expect(vi.mocked(misskeyApi).mock.calls.length).toBe(callsBeforePurge + 1);
 
 		entry.enqueueIncomingNote(makeNote('n11', { userId: 'other-user' }));
 		entry.flushPendingPrepends();
@@ -581,7 +583,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(existingKeys.length).toBeLessThanOrEqual(TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT);
 	});
 
-	test('P2-11: Classic background prewarm does not persist inactive tabs or evict active home snapshot', async () => {
+	test('P2-11: Classic active and background timeline loads keep in-memory cache without persisting IDB snapshots', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
 			on: () => {},
@@ -608,14 +610,17 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		await social.ensureInitialized({ background: true });
 		await vi.advanceTimersByTimeAsync(2600);
 
+		expect(home.paginator.items.value.map((n) => n.id)).toEqual(['n10']);
+		expect(local.paginator.items.value.map((n) => n.id)).toEqual(['n20']);
+		expect(social.paginator.items.value.map((n) => n.id)).toEqual(['n30']);
 		const scope = captureTimelineSnapshotScope(host, 'acc-a');
-		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).not.toBeNull();
+		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
 		expect(await readTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0' })).toBeNull();
 		expect(await readTimelineSnapshot({ scope, feedKey: 'social', filterSig: '1|1|0' })).toBeNull();
 		pool.disposeAll();
 	});
 
-	test('R2-1: failed softRefresh after visibility purge keeps snapshot empty and does not promote scope', async () => {
+	test('R2-1: failed softRefresh after visibility purge keeps needsRefresh and never persists IDB snapshot', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
 			on: () => {},
@@ -641,6 +646,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		flushPendingTimelineSnapshots();
 		await vi.advanceTimersByTimeAsync(50);
 
+		expect(entry.needsRefresh).toBe(true);
 		expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
 		pool.disposeAll();
 	});
@@ -707,7 +713,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		resolveEmpty([]);
 		await initPromise;
 		await vi.advanceTimersByTimeAsync(2600);
-		expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+		expect(home.paginator.items.value).toHaveLength(0);
 
 		pool.setViewActive(true);
 		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n20'), makeNote('n19')] as never);
@@ -838,7 +844,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(afterSyncFlush?.notes?.[0]?.text).toBe('flushed-sync');
 	});
 
-	test('setActive immediately hydrates 0-RTT snapshot and cancels in-flight background prewarm, and joins when no snapshot exists', async () => {
+	test('setActive skips IDB snapshots and joins in-flight background prewarm on tab switch', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
 			on: () => {},
@@ -859,30 +865,19 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			scope,
 			feedKey: 'local',
 			filterSig: '1|1|0',
-			notes: [makeNote('l10', { text: 'cached-local' })],
+			notes: [makeNote('l10', { text: 'stale-local' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'l10',
 		});
 
 		const bgLocal = Promise.withResolvers<Misskey.entities.Note[]>();
-		const catchUpLocal = Promise.withResolvers<Misskey.entities.Note[]>();
 		const bgSocial = Promise.withResolvers<Misskey.entities.Note[]>();
-		let bgLocalAborted = false;
 		let localCalls = 0;
 		let socialCalls = 0;
-		vi.mocked(misskeyApi).mockImplementation((endpoint, _data, _token, signal, options) => {
+		vi.mocked(misskeyApi).mockImplementation((endpoint) => {
 			if (endpoint === 'notes/local-timeline') {
 				localCalls += 1;
-				if (options?.priority === 'low') {
-					return new Promise((resolve, reject) => {
-						signal?.addEventListener('abort', () => {
-							bgLocalAborted = true;
-							reject(new DOMException('Aborted', 'AbortError'));
-						}, { once: true });
-						void bgLocal.promise.then(resolve);
-					}) as never;
-				}
-				return catchUpLocal.promise as never;
+				return bgLocal.promise as never;
 			}
 			if (endpoint === 'notes/hybrid-timeline') {
 				socialCalls += 1;
@@ -898,17 +893,17 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(localCalls).toBe(1);
 
 		pool.setActive('local');
-		await vi.waitFor(() => {
-			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l10']);
-		});
-		expect(cancelPrewarmTask).toHaveBeenCalledWith('timeline:tab:local');
-		expect(bgLocalAborted).toBe(true);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(localEntry.paginator.items.value).toHaveLength(0);
+		expect(localCalls).toBe(1);
+		expect(cancelPrewarmTask).not.toHaveBeenCalledWith('timeline:tab:local');
 
-		catchUpLocal.resolve([makeNote('l11', { text: 'fresh-local' }), makeNote('l10', { text: 'cached-local' })]);
-		await vi.waitFor(() => {
-			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l11', 'l10']);
-		});
+		bgLocal.resolve([makeNote('l11', { text: 'fresh-local' })]);
 		await localBgPromise;
+		await vi.waitFor(() => {
+			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l11']);
+		});
 
 		const socialEntry = pool.getEntry('social');
 		const socialBgPromise = socialEntry.ensureInitialized({ background: true });
@@ -1061,6 +1056,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			await vi.advanceTimersByTimeAsync(10);
 			expect(releaseFail).toHaveBeenCalledTimes(1);
 			expect(unhandled).toHaveLength(0);
+			expect(controller.hasActiveKey('acc-a', keyA, 1010)).toBe(false);
 			await expect(controller.consume({ key: keyA, accountId: 'acc-a', now: 1010 })).rejects.toThrow('early boom');
 		} finally {
 			process.off('unhandledRejection', onUnhandled);
@@ -1139,7 +1135,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(releaseClear).toHaveBeenCalledTimes(1);
 	});
 
-	test('Classic cold-start initial tab skips stale snapshot pre-hydration, joins boot prefetch, and keeps 0-RTT snapshot on secondary tab switch', async () => {
+	test('Classic skips stale IDB snapshots on both initial and secondary tabs while joining boot prefetch and keeping in-memory tabs instant', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
 			on: () => {},
@@ -1166,7 +1162,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			scope,
 			feedKey: 'local',
 			filterSig: '1|1|0',
-			notes: [makeNote('l-10', { text: 'cached-local' })],
+			notes: [makeNote('l-10', { text: 'stale-local' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'l-10',
 		});
@@ -1180,6 +1176,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		});
 
 		try {
+			startClassicBootTimelinePrefetch('/');
 			startClassicBootTimelinePrefetch('/');
 			await vi.advanceTimersByTimeAsync(0);
 			expect(vi.mocked(misskeyApi).mock.calls.filter(([ep]) => ep === 'notes/timeline')).toHaveLength(1);
@@ -1198,20 +1195,26 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			});
 
 			const localEntry = pool.setActive('local');
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(localEntry.paginator.fetching.value).toBe(true);
+			expect(localEntry.paginator.items.value).toHaveLength(0);
+			localDeferred.resolve([makeNote('l-11', { text: 'fresh-local' })]);
 			await vi.waitFor(() => {
-				expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-10']);
+				expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-11']);
 			});
-			localDeferred.resolve([makeNote('l-11', { text: 'fresh-local' }), makeNote('l-10', { text: 'cached-local' })]);
-			await vi.waitFor(() => {
-				expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-11', 'l-10']);
-			});
+
+			const callsBeforeBack = vi.mocked(misskeyApi).mock.calls.length;
+			const backToHome = pool.setActive('home');
+			expect(backToHome.paginator.items.value.map((n) => n.id)).toEqual(['h-fresh']);
+			expect(vi.mocked(misskeyApi).mock.calls.length).toBe(callsBeforeBack);
 		} finally {
 			clearClassicBootTimelinePrefetch();
 			pool.disposeAll();
 		}
 	});
 
-	test('Classic cold-start initial fetch error falls back to cached snapshot on non-auth failure and purges on 401/403', async () => {
+	test('Classic cold-start network, 5xx, 401, and 403 errors surface error state without falling back to stale IDB snapshots', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
 			on: () => {},
@@ -1227,169 +1230,32 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			rawOldestCursor: 'h-offline',
 		});
 
-		const poolNetErr = new TimelineCachePool({
-			getStream: () => stream,
-			isRealtimeMode: () => false,
-			watchRealtimeMode: () => () => {},
-			getPollingIntervalMs: () => 60_000,
-			getNotesPerOneAd: () => 0,
-			getVisibilityState: () => 'visible',
-		});
-		try {
-			vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network down'));
-			poolNetErr.setViewActive(true);
-			const homeNet = poolNetErr.setActive('home');
-			await vi.waitFor(() => {
-				expect(homeNet.paginator.items.value.map((n) => n.id)).toEqual(['h-offline']);
+		const cases = [
+			new Error('network down'),
+			Object.assign(new Error('Bad Gateway'), { httpStatus: 502 }),
+			Object.assign(new Error('Unauthorized'), { httpStatus: 401 }),
+			Object.assign(new Error('Forbidden'), { httpStatus: 403 }),
+		];
+		for (const err of cases) {
+			const pool = new TimelineCachePool({
+				getStream: () => stream,
+				isRealtimeMode: () => false,
+				watchRealtimeMode: () => () => {},
+				getPollingIntervalMs: () => 60_000,
+				getNotesPerOneAd: () => 0,
+				getVisibilityState: () => 'visible',
 			});
-			expect(homeNet.needsRefresh).toBe(true);
-			expect(homeNet.initialized.value).toBe(true);
-			await vi.advanceTimersByTimeAsync(2600);
-			expect((await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' }))?.notes[0]?.id).toBe('h-offline');
-
-			vi.mocked(misskeyApi).mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { httpStatus: 401 }));
-			await homeNet.softRefresh();
-			expect(homeNet.paginator.items.value).toHaveLength(0);
-			expect(homeNet.paginator.error.value).toBe(true);
-			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
-		} finally {
-			poolNetErr.disposeAll();
-		}
-
-		await writeTimelineSnapshot({
-			scope: captureTimelineSnapshotScope(host, 'acc-a'),
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('h-offline-filter', { text: 'offline-home-filter' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'h-offline-filter',
-		});
-		const poolFilterAuth = new TimelineCachePool({
-			getStream: () => stream,
-			isRealtimeMode: () => false,
-			watchRealtimeMode: () => () => {},
-			getPollingIntervalMs: () => 60_000,
-			getNotesPerOneAd: () => 0,
-			getVisibilityState: () => 'visible',
-		});
-		try {
-			vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network down'));
-			poolFilterAuth.setViewActive(true);
-			const homeFilter = poolFilterAuth.setActive('home');
-			await vi.waitFor(() => {
-				expect(homeFilter.paginator.items.value.map((n) => n.id)).toEqual(['h-offline-filter']);
-			});
-			vi.mocked(misskeyApi).mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { httpStatus: 403 }));
-			homeFilter.updateFilter({
-				withRenotes: false,
-				withReplies: false,
-				withSensitive: true,
-				onlyFiles: false,
-			});
-			await vi.waitFor(async () => {
-				expect(homeFilter.paginator.error.value).toBe(true);
-				expect(homeFilter.paginator.items.value).toHaveLength(0);
-				expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
-			});
-		} finally {
-			poolFilterAuth.disposeAll();
-		}
-
-		await writeTimelineSnapshot({
-			scope: captureTimelineSnapshotScope(host, 'acc-a'),
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('h-text-only', { text: 'text-only-offline' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'h-text-only',
-		});
-		const poolFilterEmpty = new TimelineCachePool({
-			getStream: () => stream,
-			isRealtimeMode: () => false,
-			watchRealtimeMode: () => () => {},
-			getPollingIntervalMs: () => 60_000,
-			getNotesPerOneAd: () => 0,
-			getVisibilityState: () => 'visible',
-		});
-		try {
-			vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network down'));
-			poolFilterEmpty.setViewActive(true);
-			const homeEmpty = poolFilterEmpty.setActive('home');
-			await vi.waitFor(() => {
-				expect(homeEmpty.paginator.items.value.map((n) => n.id)).toEqual(['h-text-only']);
-			});
-			vi.mocked(misskeyApi).mockResolvedValueOnce([] as never);
-			homeEmpty.updateFilter({
-				withRenotes: true,
-				withReplies: false,
-				withSensitive: true,
-				onlyFiles: true,
-			});
-			await vi.waitFor(() => {
-				expect(homeEmpty.initialized.value).toBe(true);
-				expect(homeEmpty.paginator.fetching.value).toBe(false);
-			});
-			expect(homeEmpty.paginator.items.value).toHaveLength(0);
-			await vi.advanceTimersByTimeAsync(2600);
-			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|1' })).toBeNull();
-		} finally {
-			poolFilterEmpty.disposeAll();
-		}
-
-		await writeTimelineSnapshot({
-			scope: captureTimelineSnapshotScope(host, 'acc-a'),
-			feedKey: 'local',
-			filterSig: '1|1|0',
-			notes: [makeNote('l-403', { text: 'forbidden-local' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'l-403',
-		});
-		const poolBgAuth = new TimelineCachePool({
-			getStream: () => stream,
-			isRealtimeMode: () => false,
-			watchRealtimeMode: () => () => {},
-			getPollingIntervalMs: () => 60_000,
-			getNotesPerOneAd: () => 0,
-			getVisibilityState: () => 'visible',
-		});
-		try {
-			vi.mocked(misskeyApi).mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { httpStatus: 403 }));
-			const localBg = poolBgAuth.getEntry('local');
-			await localBg.ensureInitialized({ background: true });
-			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'local', filterSig: '1|1|0' })).toBeNull();
-		} finally {
-			poolBgAuth.disposeAll();
-		}
-
-		await writeTimelineSnapshot({
-			scope: captureTimelineSnapshotScope(host, 'acc-a'),
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('h-offline', { text: 'offline-home' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'h-offline',
-		});
-
-		const poolAuthErr = new TimelineCachePool({
-			getStream: () => stream,
-			isRealtimeMode: () => false,
-			watchRealtimeMode: () => () => {},
-			getPollingIntervalMs: () => 60_000,
-			getNotesPerOneAd: () => 0,
-			getVisibilityState: () => 'visible',
-		});
-		try {
-			const authErr = Object.assign(new Error('Unauthorized'), { httpStatus: 401 });
-			vi.mocked(misskeyApi).mockRejectedValueOnce(authErr);
-			poolAuthErr.setViewActive(true);
-			const homeAuth = poolAuthErr.setActive('home');
-			await vi.waitFor(() => {
-				expect(homeAuth.paginator.error.value).toBe(true);
-			});
-			expect(homeAuth.paginator.items.value).toHaveLength(0);
-			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
-		} finally {
-			poolAuthErr.disposeAll();
+			try {
+				vi.mocked(misskeyApi).mockRejectedValueOnce(err);
+				pool.setViewActive(true);
+				const home = pool.setActive('home');
+				await vi.waitFor(() => {
+					expect(home.paginator.error.value).toBe(true);
+				});
+				expect(home.paginator.items.value).toHaveLength(0);
+			} finally {
+				pool.disposeAll();
+			}
 		}
 	});
 
@@ -1584,8 +1450,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		}
 	});
 
-	test('Classic C8, F4, F6, and F9: syncs stream edits and empty deletions to IDB snapshots, bridges boot prefetch gap on first stream connect, retries failed secondary snapshot catch-up, and purges disabled feed snapshots', async () => {
-		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+	test('Classic in-memory pool syncs stream edits/deletions, bridges boot prefetch gap on first stream connect, and surfaces disabled feeds', async () => {
 		let streamState: 'initializing' | 'reconnecting' | 'connected' = 'initializing';
 		const streamListeners = new Map<string, Set<() => void>>();
 		const channelListeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -1628,24 +1493,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			getVisibilityState: () => 'visible',
 		});
 
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'local',
-			filterSig: '1|1|0',
-			notes: [makeNote('l-110', { text: 'old-110' }), makeNote('l-109', { text: 'old-109' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'l-109',
-		});
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'social',
-			filterSig: '1|1|0',
-			notes: [makeNote('s-010', { text: 'stale-social' })],
-			canFetchOlder: false,
-			rawOldestCursor: 's-010',
-		});
-
-		let localFailOnce = true;
 		vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
 			const req = (data ?? {}) as { sinceId?: string; limit?: number };
 			if (endpoint === 'notes/timeline') {
@@ -1653,18 +1500,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 					return [makeNote('h-102', { text: 'live-102' }), makeNote('h-101', { text: 'gap-101' })] as never;
 				}
 				return [makeNote('h-100', { text: 'prefetch-100' })] as never;
-			}
-			if (endpoint === 'notes/local-timeline') {
-				if (localFailOnce) {
-					localFailOnce = false;
-					throw Object.assign(new Error('Service Unavailable'), { httpStatus: 503 });
-				}
-				return [
-					makeNote('l-121', { text: 'ws-121' }),
-					makeNote('l-115', { text: 'missed-115' }),
-					makeNote('l-110', { text: 'old-110' }),
-					makeNote('l-109', { text: 'old-109' }),
-				] as never;
 			}
 			if (endpoint === 'notes/hybrid-timeline') {
 				throw Object.assign(new Error('Hybrid timeline has been disabled.'), {
@@ -1697,19 +1532,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			await vi.advanceTimersByTimeAsync(300);
 			expect(homeEntry.paginator.items.value.map((n) => n.id)).toEqual(['h-102', 'h-101', 'h-100']);
 
-			const localEntry = pool.setActive('local');
-			await vi.advanceTimersByTimeAsync(20);
-			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-110', 'l-109']);
-
-			for (const fn of channelListeners.get('localTimeline') ?? []) {
-				fn(makeNote('l-121', { text: 'ws-121' }));
-			}
-			await vi.advanceTimersByTimeAsync(20);
-			await localEntry.syncNewer();
-			await vi.advanceTimersByTimeAsync(300);
-			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-121', 'l-115', 'l-110', 'l-109']);
-
-			pool.setActive('local');
 			globalEvents.emit('noteStreamUpdated', {
 				id: 'h-101',
 				hasFiles: false,
@@ -1718,37 +1540,19 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 				updatedAt: '2026-03-15T12:00:00.000Z',
 				visibility: 'public',
 			});
-			await vi.advanceTimersByTimeAsync(2600);
+			await vi.advanceTimersByTimeAsync(50);
 			expect(homeEntry.paginator.items.value.find((n) => n.id === 'h-101')?.text).toBe('edited-via-stream');
-			const savedHomeAfterEdit = await readTimelineSnapshot({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|0|0',
-			});
-			expect(savedHomeAfterEdit?.notes.find((n) => n.id === 'h-101')?.text).toBe('edited-via-stream');
 
 			globalEvents.emit('noteDeleted', 'h-102');
 			globalEvents.emit('noteDeleted', 'h-101');
 			globalEvents.emit('noteDeleted', 'h-100');
 			await vi.advanceTimersByTimeAsync(50);
 			expect(homeEntry.paginator.items.value).toHaveLength(0);
-			const savedHomeAfterClear = await readTimelineSnapshot({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|0|0',
-			});
-			expect(savedHomeAfterClear).toBeNull();
 
 			const socialEntry = pool.setActive('social');
 			await vi.advanceTimersByTimeAsync(50);
 			expect(socialEntry.paginator.items.value).toHaveLength(0);
 			expect(socialEntry.paginator.error.value).toBe(true);
-			const savedSocialAfterDeny = await readTimelineSnapshot({
-				scope,
-				feedKey: 'social',
-				filterSig: '1|1|0',
-			});
-			expect(savedSocialAfterDeny).toBeNull();
 			window.history.replaceState(null, '', prevPath);
 		} finally {
 			clearClassicBootTimelinePrefetch();
@@ -1756,13 +1560,12 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		}
 	});
 
-	test('C8 and F9: scrubs deleted nested quote/reply from persisted snapshot and purges disabled feed on incremental syncNewer', async () => {
+	test('Classic in-memory pool scrubs deleted nested quote/reply and clears disabled feed on incremental syncNewer', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
 			on: () => {},
 			off: () => {},
 		} as unknown as TimelineStreamLike;
-		const scope = captureTimelineSnapshotScope(host, 'acc-a');
 		let failLocalWithDisabled = false;
 		vi.mocked(misskeyApi).mockImplementation(async (endpoint) => {
 			if (endpoint === 'notes/timeline') {
@@ -1807,34 +1610,28 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			const homeEntry = pool.setActive('home');
 			await vi.advanceTimersByTimeAsync(20);
 			expect(homeEntry.paginator.items.value).toHaveLength(2);
-			await vi.advanceTimersByTimeAsync(2600);
-			expect((await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' }))?.notes[0]?.renote?.text).toBe('secret-before-delete');
 
 			globalEvents.emit('noteDeleted', 'h-100');
-			await vi.advanceTimersByTimeAsync(2600);
-			const scrubbedHome = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' });
-			expect(scrubbedHome?.notes.map((n) => n.id)).toEqual(['h-300', 'h-200']);
-			expect(scrubbedHome?.notes[0]?.renote).toBeUndefined();
-			expect(scrubbedHome?.notes[1]?.reply).toBeUndefined();
+			await vi.advanceTimersByTimeAsync(20);
+			expect(homeEntry.paginator.items.value.map((n) => n.id)).toEqual(['h-300', 'h-200']);
+			expect(homeEntry.paginator.items.value[0]?.renote).toBeUndefined();
+			expect(homeEntry.paginator.items.value[1]?.reply).toBeUndefined();
 
 			const localEntry = pool.setActive('local');
 			await vi.advanceTimersByTimeAsync(20);
 			expect(localEntry.paginator.items.value).toHaveLength(1);
-			await vi.advanceTimersByTimeAsync(2600);
-			expect((await readTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0' }))?.notes[0]?.id).toBe('l-200');
 
 			failLocalWithDisabled = true;
 			await localEntry.syncNewer();
 			await vi.advanceTimersByTimeAsync(100);
 			expect(localEntry.paginator.items.value).toHaveLength(0);
 			expect(localEntry.paginator.error.value).toBe(true);
-			expect(await readTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0' })).toBeNull();
 		} finally {
 			pool.disposeAll();
 		}
 	});
 
-	test('rejects specified threadRoot in snapshots and scrubs or updates nested threadRoot across Classic cache and IndexedDB', async () => {
+	test('rejects specified threadRoot in pure snapshot API, scrubs/updates nested threadRoot in memory, and never shows stale snapshot offline', async () => {
 		const scope = captureTimelineSnapshotScope(host, 'acc-a');
 		const specifiedRoot = makeNote('root-dm', { visibility: 'specified', text: 'secret dm root' });
 		const leafWithSpecifiedRoot = makeNote('leaf-dm-root', {
@@ -1890,24 +1687,19 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			});
 			const homeEntry = pool.setActive('home');
 			await vi.advanceTimersByTimeAsync(20);
-			await vi.advanceTimersByTimeAsync(2600);
-			expect((await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' }))?.notes[0]?.threadRoot?.text).toBe('root-initial');
+			expect(homeEntry.paginator.items.value[0]?.threadRoot?.text).toBe('root-initial');
 
 			globalEvents.emit('noteUpdated', {
 				...rootPublic,
 				text: 'root-edited',
 				updatedAt: '2026-12-27T15:00:00.000Z',
 			});
-			await vi.advanceTimersByTimeAsync(2600);
+			await vi.advanceTimersByTimeAsync(20);
 			expect(homeEntry.paginator.items.value[0]?.threadRoot?.text).toBe('root-edited');
-			expect((await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' }))?.notes[0]?.threadRoot?.text).toBe('root-edited');
 
 			globalEvents.emit('noteDeleted', 'h-root-1');
-			await vi.advanceTimersByTimeAsync(2600);
+			await vi.advanceTimersByTimeAsync(20);
 			expect(homeEntry.paginator.items.value[0]?.threadRoot).toBeNull();
-			const afterDelete = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' });
-			expect(afterDelete?.notes.map((n) => n.id)).toEqual(['h-leaf-1']);
-			expect(afterDelete?.notes[0]?.threadRoot).toBeNull();
 		} finally {
 			pool.disposeAll();
 		}
@@ -1939,13 +1731,8 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			});
 			const offlineHome = offlinePool.setActive('home');
 			await vi.advanceTimersByTimeAsync(50);
-			expect(offlineHome.paginator.items.value.map((n) => n.id)).toEqual(['cold-offline-1']);
-			expect(offlineHome.paginator.error.value).toBe(false);
-
-			globalEvents.emit('noteDeleted', 'cold-offline-1');
-			await vi.advanceTimersByTimeAsync(50);
 			expect(offlineHome.paginator.items.value).toHaveLength(0);
-			expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+			expect(offlineHome.paginator.error.value).toBe(true);
 		} finally {
 			offlinePool.disposeAll();
 		}

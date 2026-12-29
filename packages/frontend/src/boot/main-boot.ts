@@ -43,6 +43,7 @@ import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
 import {
 	clearClassicBootTimelinePrefetch,
 	startClassicBootTimelinePrefetch,
+	syncClassicBootTimelineMirror,
 	syncClassicSwBootDescriptor,
 } from '@/utility/boot-timeline-prefetch.js';
 import { preloadWidgetComponents } from '@/widgets/index.js';
@@ -97,6 +98,15 @@ export async function mainBoot() {
 
 	let bootedUiStyle = prefetched.predictedUi;
 	let didStartBootTimelinePrefetch = false;
+	const initialSearchParams = new URLSearchParams(window.location.search);
+	if (
+		$i != null
+		&& !initialSearchParams.has('loginId')
+		&& !initialSearchParams.has('pwa_handoff')
+		&& prefetched.predictedUi !== 'deck'
+	) {
+		didStartBootTimelinePrefetch = startClassicBootTimelinePrefetch(window.location.pathname);
+	}
 
 	const { mounted, isClientUpdated, lastVersion } = await common(async () => {
 		const searchParams = new URLSearchParams(window.location.search);
@@ -108,8 +118,17 @@ export async function mainBoot() {
 			useSimpleUiForNonRootPages: Boolean(prefer.s['deck.useSimpleUiForNonRootPages']),
 		});
 		bootedUiStyle = uiStyle;
-		if (uiStyle !== 'deck') {
-			didStartBootTimelinePrefetch = startClassicBootTimelinePrefetch(window.location.pathname);
+		if (uiStyle === 'deck') {
+			if (didStartBootTimelinePrefetch) {
+				clearClassicBootTimelinePrefetch();
+				didStartBootTimelinePrefetch = false;
+			}
+		} else {
+			const nextStarted = startClassicBootTimelinePrefetch(window.location.pathname);
+			if (!nextStarted && didStartBootTimelinePrefetch) {
+				clearClassicBootTimelinePrefetch();
+			}
+			didStartBootTimelinePrefetch = nextStarted;
 		}
 		if (uiStyle === 'default' && window.innerWidth >= 1100) {
 			void import('@/ui/_common_/widgets.vue').catch(() => null);
@@ -158,6 +177,7 @@ export async function mainBoot() {
 	emojiPicker.init();
 
 	startFrontendCoreWarmup({ uiStyle: bootedUiStyle });
+	syncClassicBootTimelineMirror();
 	void syncClassicSwBootDescriptor(bootedUiStyle);
 	watch(
 		() => [
@@ -167,6 +187,7 @@ export async function mainBoot() {
 			store.r.tl.value.filter.onlyFiles,
 		],
 		() => {
+			syncClassicBootTimelineMirror();
 			void syncClassicSwBootDescriptor(bootedUiStyle);
 		},
 	);

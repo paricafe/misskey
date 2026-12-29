@@ -19,29 +19,13 @@ import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import { host } from '@@/js/config.js';
-import { classifyApiSyncError } from '@@/js/network.js';
 import { enqueueClassicMfmWarmup } from '@/utility/mfm-warmup.js';
 import { extractSpeculativeNoteMfmTexts } from '@@/js/speculative-note-endpoints.js';
 import {
 	buildTimelineSnapshotAccountScope,
-	canUseTimelineSnapshotStorage,
-	captureTimelineSnapshotScope,
-	deleteRawServerNoteBaseline,
-	deleteTimelineSnapshotKey,
-	isEligibleTimelineSnapshotFeed,
-	isRecoverableTimelineOfflineFallbackError,
-	isTimelineDisabledErrorCode,
-	isTimelineSnapshotScopeCurrent,
-	purgeAccountTimelineSnapshots,
-	readTimelineSnapshot,
-	recordRawServerNotesForSnapshot,
 	registerTimelineSnapshotPurgeListener,
-	scheduleTimelineSnapshotSave,
 } from '@@/js/timeline-snapshot-cache.js';
-import type { TimelineSnapshotScope } from '@@/js/timeline-snapshot-cache.js';
-import { ingestClassicUsersFromPayload } from '@/cache.js';
 import { $i } from '@/i.js';
-import { isSigningOut } from '@/signout-state.js';
 import {
 	cancelFrontendWarmup,
 	cancelFrontendWarmupGroup,
@@ -115,7 +99,6 @@ export type TimelineCacheDeps = {
 	cancelPrewarmTask?: (id: string) => void;
 	cancelPrewarmTasks?: () => void;
 	enqueueMfmWarmup?: (id: string, texts: readonly string[]) => void;
-	claimColdStartForegroundLoad?: (src: TimelineCacheSrc) => boolean;
 };
 
 export function resolveEffectiveFilter(src: TimelineCacheSrc, filter: TimelineFilter): EffectiveTimelineFilter {
@@ -266,16 +249,12 @@ export class TimelineCacheEntry {
 	private pollTimeoutId: number | null = null;
 	private idleDisconnectTimer: number | null = null;
 	private initPromise: Promise<void> | null = null;
-	private initIsBackground = false;
-	private foregroundUpgradePromise: Promise<void> | null = null;
 	private soundHandler: TimelineSoundHandler | null = null;
 	private channelConn: { dispose: () => void } | null = null;
 	private disposed = false;
 	private pollStaggerIndex = 0;
 	private backgroundRefreshActive = false;
 	private backgroundRefreshGeneration = 0;
-	private loadedSnapshotScope: TimelineSnapshotScope | null = null;
-	private needsSnapshotAuthCatchUp = false;
 
 	constructor(src: TimelineCacheSrc, initialFilter: TimelineFilter, deps: TimelineCacheDeps) {
 		this.src = src;
@@ -286,13 +265,7 @@ export class TimelineCacheEntry {
 		this.filterSignature = serializeEffectiveFilter(effective);
 		this.paginator = deps.createPaginator(src, this.filterRef);
 		this.paginator.onAuthError ??= () => {
-			const accountId = this.loadedSnapshotScope?.accountId ?? $i?.id ?? null;
-			this.loadedSnapshotScope = null;
-			this.needsSnapshotAuthCatchUp = false;
 			this.initialized.value = false;
-			if (accountId) {
-				void purgeAccountTimelineSnapshots(host, accountId);
-			}
 		};
 		this.isSyncing = computed(() => this.paginator.fetchingNewer.value || this.paginator.refreshing.value);
 		this.lastUsedAt = deps.now();
@@ -306,105 +279,8 @@ export class TimelineCacheEntry {
 		this.pollStaggerIndex = Math.max(0, index);
 	}
 
-	public invalidateSnapshotScope(targetAccountScope?: string | null): void {
-		if (targetAccountScope == null || this.loadedSnapshotScope?.accountScope === targetAccountScope) {
-			this.loadedSnapshotScope = null;
-			this.needsSnapshotAuthCatchUp = false;
-			this.needsRefresh = true;
-		}
-	}
-
-	public persistActiveSnapshotIfConfirmed(): void {
-		this.scheduleSnapshotPersist();
-	}
-
-	public containsNoteId(noteId: string): boolean {
-		const matchesNote = (node: Misskey.entities.Note | null | undefined, depth = 0): boolean => {
-			if (!node) return false;
-			if (node.id === noteId || node.renoteId === noteId) return true;
-			if (depth >= 2) return false;
-			return matchesNote(node.renote, depth + 1)
-				|| matchesNote(node.reply, depth + 1)
-				|| matchesNote(node.threadRoot, depth + 1);
-		};
-		for (const item of this.paginator.items.value) {
-			if (matchesNote(item, 0)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	public persistSnapshotAfterMutation(
-		mutated: boolean,
-		options?: { invalidateIfUnconfirmed?: boolean },
-	): void {
-		if (!canUseTimelineSnapshotStorage()) return;
-		const accountId = $i?.id ?? null;
-		if (!isEligibleTimelineSnapshotFeed(this.src, accountId !== null)) return;
-		const scope = this.loadedSnapshotScope;
-		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut) || this.paginator.error.value) {
-			if (mutated && options?.invalidateIfUnconfirmed) {
-				const fallbackScope = scope && isTimelineSnapshotScopeCurrent(scope, isSigningOut)
-					? scope
-					: captureTimelineSnapshotScope(host, accountId);
-				if (isTimelineSnapshotScopeCurrent(fallbackScope, isSigningOut)) {
-					void deleteTimelineSnapshotKey({
-						scope: fallbackScope,
-						feedKey: this.src,
-						filterSig: this.filterSignature,
-						isSigningOut,
-					});
-				}
-			}
-			return;
-		}
-		if (!mutated && this.paginator.items.value.length > 0) return;
-		if (this.paginator.hasStagedGapPage?.() || this.paginator.queuedAheadItemsCount.value > 0) {
-			void deleteTimelineSnapshotKey({
-				scope,
-				feedKey: this.src,
-				filterSig: this.filterSignature,
-				isSigningOut,
-			});
-			return;
-		}
-		this.scheduleSnapshotPersist(undefined, undefined, undefined, true);
-	}
-
-	private scheduleSnapshotPersist(
-		itemsOverride?: readonly Misskey.entities.Note[],
-		canFetchOlderOverride?: boolean,
-		rawOldestOverride?: string | null,
-		allowInactive = false,
-	): void {
-		if (!canUseTimelineSnapshotStorage()) return;
-		const accountId = $i?.id ?? null;
-		if (!isEligibleTimelineSnapshotFeed(this.src, accountId !== null)) return;
-		if (this.paginator.error.value) return;
-		const scope = this.loadedSnapshotScope;
-		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
-		const items = itemsOverride ?? this.paginator.items.value;
-		if (items.length === 0 && (itemsOverride !== undefined || !this.paginator.hasStagedGapPage?.())) {
-			void deleteTimelineSnapshotKey({
-				scope,
-				feedKey: this.src,
-				filterSig: this.filterSignature,
-				isSigningOut,
-			});
-			return;
-		}
-		if (itemsOverride === undefined && (this.paginator.hasStagedGapPage?.() || this.paginator.queuedAheadItemsCount.value > 0)) return;
-		if (!allowInactive && !this.isActive.value) return;
-		scheduleTimelineSnapshotSave({
-			scope,
-			feedKey: this.src,
-			filterSig: this.filterSignature,
-			notes: items,
-			canFetchOlder: canFetchOlderOverride ?? this.paginator.canFetchOlder.value,
-			rawOldestCursor: rawOldestOverride ?? items.at(-1)?.id ?? null,
-			isSigningOut,
-		});
+	public markVisibilityStale(): void {
+		this.needsRefresh = true;
 	}
 
 	public hasInFlightInit(): boolean {
@@ -433,81 +309,14 @@ export class TimelineCacheEntry {
 		if (!bridge) return;
 		if (bridge.kind === 'empty') {
 			const generation = this.filterGeneration;
-			const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
 			void this.paginator.softReload({ preserveLiveItems: true }).then((committed) => {
 				if (this.disposed || generation !== this.filterGeneration || committed === false) return;
 				this.lastSyncedAt = this.deps.now();
 				this.initialized.value = !this.paginator.error.value;
-				if (this.initialized.value && isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)) {
-					recordRawServerNotesForSnapshot(fetchScope.accountScope, this.paginator.items.value);
-					this.loadedSnapshotScope = fetchScope;
-					this.scheduleSnapshotPersist();
-				}
 			});
 			return;
 		}
 		void this.syncNewer();
-	}
-
-	private createSnapshotRejectionHandlers(scope: TimelineSnapshotScope): {
-		onAuthError: () => void;
-		onFeedDenied: () => void;
-	} {
-		return {
-			onAuthError: () => {
-				this.needsSnapshotAuthCatchUp = false;
-				this.needsRefresh = false;
-				this.loadedSnapshotScope = null;
-				this.initialized.value = false;
-				void purgeAccountTimelineSnapshots(host, scope.accountId);
-			},
-			onFeedDenied: () => {
-				this.needsSnapshotAuthCatchUp = false;
-				this.needsRefresh = false;
-				this.loadedSnapshotScope = null;
-				this.initialized.value = false;
-				void deleteTimelineSnapshotKey({
-					scope,
-					feedKey: this.src,
-					filterSig: this.filterSignature,
-					isSigningOut,
-				});
-			},
-		};
-	}
-
-	private runSnapshotHydrationAndCatchUp(
-		scope: TimelineSnapshotScope,
-		snapshot: NonNullable<Awaited<ReturnType<typeof readTimelineSnapshot>>>,
-	): Promise<void> {
-		ingestClassicUsersFromPayload(snapshot.notes);
-		this.paginator.hydrateFromSnapshot!(snapshot.notes, {
-			canFetchOlder: snapshot.canFetchOlder,
-			rawOldestCursor: snapshot.rawOldestCursor,
-		});
-		this.loadedSnapshotScope = null;
-		this.needsSnapshotAuthCatchUp = true;
-		this.initialized.value = true;
-		this.needsRefresh = false;
-		this.lastSyncedAt = this.deps.now();
-		return this.paginator.catchUpFromSnapshot!({
-			atTopAtCommit: () => !this.shouldQueueIncoming(),
-			...this.createSnapshotRejectionHandlers(scope),
-			onReconciled: (items, canFetchOlder, rawOldestCursor) => {
-				if (this.disposed || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
-				this.needsSnapshotAuthCatchUp = false;
-				this.needsRefresh = false;
-				recordRawServerNotesForSnapshot(scope.accountScope, items);
-				this.loadedSnapshotScope = scope;
-				this.lastSyncedAt = this.deps.now();
-				this.scheduleSnapshotPersist(items, canFetchOlder, rawOldestCursor);
-			},
-		}).then((ok) => {
-			if (this.disposed) return;
-			if (!ok && this.initialized.value && this.needsSnapshotAuthCatchUp) {
-				this.needsRefresh = true;
-			}
-		});
 	}
 
 	public ensureInitialized(options?: { background?: boolean }): Promise<void> {
@@ -516,240 +325,36 @@ export class TimelineCacheEntry {
 			return Promise.resolve();
 		}
 		const isBackground = Boolean(options?.background);
-		const canUseSnapshotStorage = !isBackground
-			&& !this.initialized.value
-			&& this.paginator.hydrateFromSnapshot != null
-			&& this.paginator.catchUpFromSnapshot != null
-			&& canUseTimelineSnapshotStorage()
-			&& isEligibleTimelineSnapshotFeed(this.src, Boolean($i));
-
 		if (this.initPromise != null) {
-			if (isBackground || !this.initIsBackground || !canUseSnapshotStorage) {
-				return this.initPromise;
-			}
-			if (this.foregroundUpgradePromise != null) {
-				return this.foregroundUpgradePromise;
-			}
-			const bgRun = this.initPromise;
-			const scope = captureTimelineSnapshotScope(host, $i?.id ?? null);
-			const filterSig = this.filterSignature;
-			const filterGen = this.filterGeneration;
-			const releaseHold = holdFrontendBootGate(`timeline:snapshot-catchup:${this.src}`);
-			const upgradePromise = (async () => {
-				try {
-					const snapshot = await readTimelineSnapshot({
-						scope,
-						feedKey: this.src,
-						filterSig,
-						isSigningOut,
-					});
-					if (this.disposed || this.filterGeneration !== filterGen) return;
-					if ((this.initialized.value && !this.paginator.error.value) || this.initPromise !== bgRun) {
-						if (this.initialized.value && this.isActive.value) {
-							this.scheduleSnapshotPersist();
-						}
-						await (this.initPromise ?? Promise.resolve());
-						return;
-					}
-					if (
-						!snapshot
-						|| this.filterSignature !== filterSig
-						|| !isTimelineSnapshotScopeCurrent(scope, isSigningOut)
-					) {
-						await bgRun;
-						return;
-					}
-					this.initIsBackground = false;
-					this.deps.cancelPrewarmTask?.(`timeline:tab:${this.src}`);
-					const holder: { run: Promise<void> | null } = { run: null };
-					const catchUpRun = this.runSnapshotHydrationAndCatchUp(scope, snapshot).finally(() => {
-						if (this.initPromise === holder.run) {
-							this.initPromise = null;
-							this.initIsBackground = false;
-						}
-					});
-					holder.run = catchUpRun;
-					this.initPromise = catchUpRun;
-					await catchUpRun;
-				} finally {
-					releaseHold();
-					if (!this.disposed && this.isActive.value) {
-						markFrontendBootSettled();
-					}
-				}
-			})().finally(() => {
-				if (this.foregroundUpgradePromise === upgradePromise) {
-					this.foregroundUpgradePromise = null;
-				}
-			});
-			this.foregroundUpgradePromise = upgradePromise;
-			return upgradePromise;
+			return this.initPromise;
 		}
-
-		const isColdStartInitial = !isBackground && (this.deps.claimColdStartForegroundLoad?.(this.src) ?? false);
-		const canPreHydrateSnapshot = canUseSnapshotStorage && !isColdStartInitial;
-
-		if (!canPreHydrateSnapshot) {
-			const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
-			const filterSig = this.filterSignature;
-			const releaseHold = !isBackground ? holdFrontendBootGate(`timeline:init:${this.src}`) : null;
-			const holder: { run: Promise<void> | null } = { run: null };
-			this.initIsBackground = isBackground;
-			const initOptions = !isBackground ? { ...options, preserveLiveItems: true } : options;
-			const run = (async () => {
-				try {
-					await this.paginator.init(initOptions);
-					if (this.disposed || this.initPromise !== holder.run) return;
-					if (!this.paginator.error.value) {
-						this.lastSyncedAt = this.deps.now();
-						this.initialized.value = true;
-						this.needsRefresh = false;
-						this.needsSnapshotAuthCatchUp = false;
-						if (isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)) {
-							recordRawServerNotesForSnapshot(fetchScope.accountScope, this.paginator.items.value);
-							this.loadedSnapshotScope = fetchScope;
-							if (!isBackground || this.isActive.value) {
-								this.scheduleSnapshotPersist();
-							}
-						} else {
-							this.loadedSnapshotScope = null;
-						}
-						this.maybeBridgeBootPrefetch();
-						if (this.paginator.hasPendingCatchUpGap?.() && this.deps.getVisibilityState() === 'visible') {
-							void this.syncNewer();
-						}
-					} else {
-						this.loadedSnapshotScope = null;
-						const errStatus = this.paginator.lastErrorHttpStatus ?? null;
-						const errCode = this.paginator.lastErrorCode ?? null;
-						if (isTimelineDisabledErrorCode(errCode)) {
-							this.needsSnapshotAuthCatchUp = false;
-							this.initialized.value = false;
-							void deleteTimelineSnapshotKey({
-								scope: fetchScope,
-								feedKey: this.src,
-								filterSig,
-								isSigningOut,
-							});
-						} else if (errStatus === 401 || errStatus === 403) {
-							this.needsSnapshotAuthCatchUp = false;
-							this.initialized.value = false;
-							void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
-						} else if (
-							isColdStartInitial
-							&& canUseSnapshotStorage
-							&& isRecoverableTimelineOfflineFallbackError(errStatus, errCode)
-							&& this.filterSignature === filterSig
-							&& isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)
-						) {
-							const fallbackSnapshot = await readTimelineSnapshot({
-								scope: fetchScope,
-								feedKey: this.src,
-								filterSig,
-								isSigningOut,
-							});
-							if (
-								!this.disposed
-								&& this.initPromise === holder.run
-								&& this.paginator.error.value
-								&& this.filterSignature === filterSig
-								&& isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)
-								&& fallbackSnapshot
-							) {
-								this.paginator.hydrateFromSnapshot!(fallbackSnapshot.notes, {
-									canFetchOlder: fallbackSnapshot.canFetchOlder,
-									rawOldestCursor: fallbackSnapshot.rawOldestCursor,
-									syncError: classifyApiSyncError(errStatus, errCode),
-								});
-								this.loadedSnapshotScope = null;
-								this.needsSnapshotAuthCatchUp = true;
-								this.initialized.value = true;
-								this.needsRefresh = true;
-								this.lastSyncedAt = this.deps.now();
-							}
-						}
-					}
-				} finally {
-					releaseHold?.();
-					if (!this.disposed && this.isActive.value && this.initPromise === holder.run) {
-						markFrontendBootSettled();
-					}
-				}
-			})().finally(() => {
-				if (this.initPromise === holder.run) {
-					this.initPromise = null;
-					this.initIsBackground = false;
-				}
-			});
-			holder.run = run;
-			this.initPromise = run;
-			return run;
-		}
-
-		const scope = captureTimelineSnapshotScope(host, $i?.id ?? null);
-		const filterSig = this.filterSignature;
-		const releaseHold = holdFrontendBootGate(`timeline:snapshot-catchup:${this.src}`);
+		const releaseHold = !isBackground ? holdFrontendBootGate(`timeline:init:${this.src}`) : null;
 		const holder: { run: Promise<void> | null } = { run: null };
-		this.initIsBackground = false;
+		const initOptions = !isBackground ? { ...options, preserveLiveItems: true } : options;
 		const run = (async () => {
 			try {
-				const snapshot = await readTimelineSnapshot({
-					scope,
-					feedKey: this.src,
-					filterSig,
-					isSigningOut,
-				});
+				await this.paginator.init(initOptions);
 				if (this.disposed || this.initPromise !== holder.run) return;
-				if (
-					snapshot
-					&& this.filterSignature === filterSig
-					&& isTimelineSnapshotScopeCurrent(scope, isSigningOut)
-				) {
-					await this.runSnapshotHydrationAndCatchUp(scope, snapshot);
-					return;
-				}
-				await this.paginator.init({ ...options, preserveLiveItems: true });
-				if (this.disposed || this.initPromise !== holder.run) return;
-				this.lastSyncedAt = this.deps.now();
-				this.initialized.value = !this.paginator.error.value;
-				this.needsRefresh = false;
-				if (this.initialized.value && isTimelineSnapshotScopeCurrent(scope, isSigningOut)) {
-					recordRawServerNotesForSnapshot(scope.accountScope, this.paginator.items.value);
-					this.loadedSnapshotScope = scope;
-					this.scheduleSnapshotPersist();
-				} else {
-					this.loadedSnapshotScope = null;
-					const errStatus = this.paginator.lastErrorHttpStatus ?? null;
-					const errCode = this.paginator.lastErrorCode ?? null;
-					if (isTimelineDisabledErrorCode(errCode)) {
-						this.needsSnapshotAuthCatchUp = false;
-						this.initialized.value = false;
-						void deleteTimelineSnapshotKey({
-							scope,
-							feedKey: this.src,
-							filterSig,
-							isSigningOut,
-						});
-					} else if (errStatus === 401 || errStatus === 403) {
-						this.needsSnapshotAuthCatchUp = false;
-						this.initialized.value = false;
-						void purgeAccountTimelineSnapshots(host, scope.accountId);
+				if (!this.paginator.error.value) {
+					this.lastSyncedAt = this.deps.now();
+					this.initialized.value = true;
+					this.needsRefresh = false;
+					this.maybeBridgeBootPrefetch();
+					if (this.paginator.hasPendingCatchUpGap?.() && this.deps.getVisibilityState() === 'visible') {
+						void this.syncNewer();
 					}
-				}
-				this.maybeBridgeBootPrefetch();
-				if (this.initialized.value && this.paginator.hasPendingCatchUpGap?.() && this.deps.getVisibilityState() === 'visible') {
-					void this.syncNewer();
+				} else {
+					this.initialized.value = false;
 				}
 			} finally {
-				releaseHold();
-				if (!this.disposed && this.isActive.value) {
+				releaseHold?.();
+				if (!this.disposed && this.isActive.value && this.initPromise === holder.run) {
 					markFrontendBootSettled();
 				}
 			}
 		})().finally(() => {
 			if (this.initPromise === holder.run) {
 				this.initPromise = null;
-				this.initIsBackground = false;
 			}
 		});
 		holder.run = run;
@@ -773,34 +378,20 @@ export class TimelineCacheEntry {
 			return this.softRefresh({ silent: options?.silent, preserveLiveItems: true });
 		}
 		const generation = this.filterGeneration;
-		const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
 		return this.paginator.fetchNewer({
 			catchUp: true,
 			silent: options?.silent,
 			toQueue: () => this.shouldQueueIncoming(),
 			trim: true,
 			onAuthError: () => {
-				this.needsSnapshotAuthCatchUp = false;
 				this.needsRefresh = false;
-				this.loadedSnapshotScope = null;
 				this.initialized.value = false;
-				void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
 			},
 		}).then(async () => {
 			if (this.disposed || generation !== this.filterGeneration) return;
 			if (this.paginator.error.value) {
-				this.needsSnapshotAuthCatchUp = false;
 				this.needsRefresh = false;
-				this.loadedSnapshotScope = null;
 				this.initialized.value = false;
-				if (isTimelineDisabledErrorCode(this.paginator.lastErrorCode)) {
-					void deleteTimelineSnapshotKey({
-						scope: fetchScope,
-						feedKey: this.src,
-						filterSig: this.filterSignature,
-						isSigningOut,
-					});
-				}
 				return;
 			}
 			if (this.paginator.syncError?.value != null) {
@@ -811,7 +402,6 @@ export class TimelineCacheEntry {
 				return;
 			}
 			this.lastSyncedAt = this.deps.now();
-			this.scheduleSnapshotPersist();
 		});
 	}
 
@@ -824,56 +414,26 @@ export class TimelineCacheEntry {
 		const refreshGen = isBackground ? ++this.backgroundRefreshGeneration : 0;
 		if (isBackground) this.backgroundRefreshActive = true;
 		const generation = this.filterGeneration;
-		const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
-		if (this.needsSnapshotAuthCatchUp && this.paginator.catchUpFromSnapshot != null) {
-			return this.paginator.catchUpFromSnapshot({
-				silent: isSilent,
-				atTopAtCommit: () => !this.shouldQueueIncoming(),
-				...this.createSnapshotRejectionHandlers(fetchScope),
-				onReconciled: (items, canFetchOlder, rawOldestCursor) => {
-					if (this.disposed || generation !== this.filterGeneration || !isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)) return;
-					this.needsSnapshotAuthCatchUp = false;
-					recordRawServerNotesForSnapshot(fetchScope.accountScope, items);
-					this.loadedSnapshotScope = fetchScope;
-					this.lastSyncedAt = this.deps.now();
-					if (!isBackground) {
-						this.scheduleSnapshotPersist(items, canFetchOlder, rawOldestCursor);
-					}
-				},
-			}).then((ok) => {
-				if (this.disposed || generation !== this.filterGeneration) return;
-				if (!ok && this.initialized.value) {
-					this.needsRefresh = true;
-				}
-			}).finally(() => {
-				if (isBackground && this.backgroundRefreshGeneration === refreshGen) {
-					this.backgroundRefreshActive = false;
-				}
-			});
-		}
 		return this.paginator.softReload({
 			...options,
-			...this.createSnapshotRejectionHandlers(fetchScope),
+			onAuthError: () => {
+				this.needsRefresh = false;
+				this.initialized.value = false;
+			},
+			onFeedDenied: () => {
+				this.needsRefresh = false;
+				this.initialized.value = false;
+			},
 		}).then((committed) => {
 			if (this.disposed || generation !== this.filterGeneration) return;
 			if (committed === false) {
 				if (!this.paginator.error.value) {
 					this.needsRefresh = true;
 				}
-				this.loadedSnapshotScope = null;
 				return;
 			}
 			this.lastSyncedAt = this.deps.now();
 			this.initialized.value = !this.paginator.error.value;
-			if (this.initialized.value && isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)) {
-				recordRawServerNotesForSnapshot(fetchScope.accountScope, this.paginator.items.value);
-				this.loadedSnapshotScope = fetchScope;
-				if (!isBackground) {
-					this.scheduleSnapshotPersist();
-				}
-			} else {
-				this.loadedSnapshotScope = null;
-			}
 			if (!isBackground && this.initialized.value && this.paginator.hasPendingCatchUpGap?.() && this.deps.getVisibilityState() === 'visible') {
 				void this.syncNewer({ silent: isSilent });
 			}
@@ -895,8 +455,6 @@ export class TimelineCacheEntry {
 		}
 		if (this.initPromise != null && !this.initialized.value) {
 			this.initPromise = null;
-			this.initIsBackground = false;
-			this.foregroundUpgradePromise = null;
 			this.paginator.cancelPending?.();
 		}
 	}
@@ -908,10 +466,7 @@ export class TimelineCacheEntry {
 		if (nextSig === this.filterSignature) {
 			return false;
 		}
-		const hadUnverifiedOfflineSnapshot = this.needsSnapshotAuthCatchUp;
 		this.filterGeneration++;
-		this.loadedSnapshotScope = null;
-		this.needsSnapshotAuthCatchUp = false;
 		this.cancelPrependFlush();
 		this.pendingPrependNotes = [];
 		this.filterSignature = nextSig;
@@ -924,15 +479,7 @@ export class TimelineCacheEntry {
 
 		if (this.initialized.value || this.initPromise != null) {
 			this.initPromise = null;
-			this.initIsBackground = false;
-			this.foregroundUpgradePromise = null;
-			if (hadUnverifiedOfflineSnapshot) {
-				this.initialized.value = false;
-				if (this.paginator.clear) this.paginator.clear();
-				else this.paginator.cancelPending?.();
-			} else {
-				this.paginator.cancelPending?.();
-			}
+			this.paginator.cancelPending?.();
 			this.needsRefresh = true;
 			if (this.isActive.value) {
 				if (this.initialized.value) void this.softRefresh();
@@ -1062,9 +609,6 @@ export class TimelineCacheEntry {
 			if (lastNote) {
 				this.soundHandler(lastNote);
 			}
-		}
-		if (!this.shouldQueueIncoming()) {
-			this.scheduleSnapshotPersist();
 		}
 	}
 
@@ -1202,17 +746,9 @@ export class TimelineCachePool {
 	private unregisterSnapshotPurge: (() => void) | null = null;
 	private subscribedStream: TimelineStreamLike | null = null;
 	private prewarmToken = 0;
-	private coldStartInitialClaimed = false;
 
 	constructor(partialDeps: Partial<TimelineCacheDeps> = {}) {
 		this.deps = { ...createDefaultDeps(), ...partialDeps };
-		if (partialDeps.claimColdStartForegroundLoad == null) {
-			this.deps.claimColdStartForegroundLoad = () => {
-				if (this.coldStartInitialClaimed) return false;
-				this.coldStartInitialClaimed = true;
-				return true;
-			};
-		}
 	}
 
 	private resolveFilterFor(src: TimelineCacheSrc, filter?: TimelineFilter | ((s: TimelineCacheSrc) => TimelineFilter)): TimelineFilter {
@@ -1229,59 +765,43 @@ export class TimelineCachePool {
 		const isPublicOnlySrc = (src: TimelineCacheSrc) => src === 'local' || src === 'global';
 		this.onNoteUpdatedBound = (note) => {
 			const hasFiles = (note.files?.length ?? 0) > 0 || (note.fileIds?.length ?? 0) > 0;
-			const currentAccountScope = buildTimelineSnapshotAccountScope(host, $i?.id ?? null);
-			recordRawServerNotesForSnapshot(currentAccountScope, [note]);
 			for (const entry of this.entries.values()) {
-				const hadNote = entry.containsNoteId(note.id);
-				let mutated = false;
-				let removedByConstraint = false;
 				if (isPublicOnlySrc(entry.src) && note.visibility != null && note.visibility !== 'public') {
-					mutated = Boolean(entry.paginator.removeItem(note.id)) || hadNote;
-					removedByConstraint = true;
+					entry.paginator.removeItem(note.id);
 				} else if (this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) {
-					const removedTop = entry.paginator.removeTopLevelOrPureRenote
-						? entry.paginator.removeTopLevelOrPureRenote(note.id)
-						: Boolean(entry.paginator.removeItem(note.id));
-					const updatedNested = Boolean(entry.paginator.updateItem(note.id, () => note));
-					mutated = removedTop || updatedNested || hadNote;
-					removedByConstraint = removedTop;
+					if (entry.paginator.removeTopLevelOrPureRenote) {
+						entry.paginator.removeTopLevelOrPureRenote(note.id);
+					} else {
+						entry.paginator.removeItem(note.id);
+					}
+					entry.paginator.updateItem(note.id, () => note);
 				} else {
-					mutated = Boolean(entry.paginator.updateItem(note.id, () => note)) || hadNote;
+					entry.paginator.updateItem(note.id, () => note);
 				}
-				entry.persistSnapshotAfterMutation(mutated, { invalidateIfUnconfirmed: removedByConstraint });
 			}
 		};
 		this.onNoteStreamUpdatedBound = (payload) => {
 			const { id, hasFiles, visibility } = payload;
 			for (const entry of this.entries.values()) {
-				const hadNote = entry.containsNoteId(id);
-				let mutated = false;
-				let removedByConstraint = false;
 				if (isPublicOnlySrc(entry.src) && visibility != null && visibility !== 'public') {
-					mutated = Boolean(entry.paginator.removeItem(id)) || hadNote;
-					removedByConstraint = true;
+					entry.paginator.removeItem(id);
 				} else if (this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) {
-					const removedTop = entry.paginator.removeTopLevelOrPureRenote
-						? entry.paginator.removeTopLevelOrPureRenote(id)
-						: Boolean(entry.paginator.removeItem(id));
-					const updatedNested = payload.updatedAt != null
-						? Boolean(entry.paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload)))
-						: false;
-					mutated = removedTop || updatedNested || hadNote;
-					removedByConstraint = removedTop;
+					if (entry.paginator.removeTopLevelOrPureRenote) {
+						entry.paginator.removeTopLevelOrPureRenote(id);
+					} else {
+						entry.paginator.removeItem(id);
+					}
+					if (payload.updatedAt != null) {
+						entry.paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload));
+					}
 				} else if (payload.updatedAt != null) {
-					mutated = Boolean(entry.paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload))) || hadNote;
+					entry.paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload));
 				}
-				entry.persistSnapshotAfterMutation(mutated, { invalidateIfUnconfirmed: removedByConstraint });
 			}
 		};
 		this.onNoteDeletedBound = (noteId) => {
-			const currentAccountScope = buildTimelineSnapshotAccountScope(host, $i?.id ?? null);
-			deleteRawServerNoteBaseline(currentAccountScope, noteId);
 			for (const entry of this.entries.values()) {
-				const hadNote = entry.containsNoteId(noteId);
-				const mutated = Boolean(entry.paginator.removeItem(noteId)) || hadNote;
-				entry.persistSnapshotAfterMutation(mutated, { invalidateIfUnconfirmed: true });
+				entry.paginator.removeItem(noteId);
 			}
 		};
 		this.onNotePostedBound = () => {
@@ -1307,9 +827,10 @@ export class TimelineCachePool {
 		this.unregisterSnapshotPurge = registerTimelineSnapshotPurgeListener((accountScope) => {
 			const currentAccountScope = buildTimelineSnapshotAccountScope(host, $i?.id ?? null);
 			const affectsCurrent = accountScope == null || accountScope === currentAccountScope;
+			if (!affectsCurrent) return;
 			for (const entry of this.entries.values()) {
-				entry.invalidateSnapshotScope(accountScope);
-				if (affectsCurrent && entry.isActive.value && entry.initialized.value && !entry.paginator.fetching.value) {
+				entry.markVisibilityStale();
+				if (entry.isActive.value && entry.initialized.value && !entry.paginator.fetching.value) {
 					void entry.softRefresh();
 				}
 			}
@@ -1667,16 +1188,6 @@ export class TimelineCachePool {
 			markFrontendBootSettled();
 		}
 
-		if (
-			this.viewActive
-			&& activeEntry.initialized.value
-			&& !activeEntry.paginator.error.value
-			&& !activeEntry.needsRefresh
-			&& activeEntry.isAtTop.value
-		) {
-			activeEntry.persistActiveSnapshotIfConfirmed();
-		}
-
 		return activeEntry;
 	}
 
@@ -1741,7 +1252,6 @@ export class TimelineCachePool {
 
 	public disposeAll(): void {
 		this.prewarmToken++;
-		this.coldStartInitialClaimed = false;
 		this.clearStaggerTimers();
 		this.deps.cancelPrewarmTasks?.();
 		for (const entry of this.entries.values()) {

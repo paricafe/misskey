@@ -10,6 +10,7 @@ const probes = vi.hoisted(() => ({
 	emoji: vi.fn(),
 	telemetry: vi.fn(),
 	plugins: vi.fn(),
+	pluginsReady: { value: true },
 }));
 
 vi.mock('@/widgets/index.js', () => ({ default: vi.fn() }));
@@ -33,7 +34,7 @@ vi.mock('@/custom-emojis.js', () => ({ customEmojisReady: Promise.resolve(), fet
 vi.mock('@/utility/load-font.js', () => ({ loadFontStyle: vi.fn() }));
 vi.mock('@/utility/text-autospace.js', () => ({ applyTextAutospacePreference: vi.fn() }));
 vi.mock('@/i.js', () => ({ $i: null }));
-vi.mock('@/plugin.js', () => ({ launchPlugins: probes.plugins }));
+vi.mock('@/plugin.js', () => ({ launchPlugins: probes.plugins, pluginsReady: probes.pluginsReady }));
 vi.mock('@/telemetry.js', () => ({ initTelemetry: probes.telemetry }));
 vi.mock('@@/js/store-boot-errors', () => ({ storeBootloaderErrors: vi.fn() }));
 vi.mock('@/preferences.js', async () => {
@@ -98,4 +99,29 @@ test('starts background tasks after mount without requestIdleCallback', async ()
 	expect(probes.emoji).toHaveBeenCalledOnce();
 	expect(probes.telemetry).toHaveBeenCalledOnce();
 	expect(probes.plugins).toHaveBeenCalledOnce();
+});
+
+test('launches active plugins immediately after mount without waiting for requestIdleCallback', async () => {
+	vi.useFakeTimers();
+	vi.stubGlobal('_DEV_', true);
+	vi.stubGlobal('matchMedia', () => ({ addEventListener: vi.fn() }));
+	const callbacks: IdleRequestCallback[] = [];
+	vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => { callbacks.push(callback); return 1; });
+	probes.emoji.mockReset().mockImplementation(pending);
+	probes.telemetry.mockReset().mockImplementation(pending);
+	probes.plugins.mockReset().mockImplementation(pending);
+	probes.pluginsReady.value = false;
+	try {
+		const mount = vi.fn();
+		const app = { config: {}, mount } as unknown as App<Element>;
+		const { common } = await import('@/boot/common.js');
+		await common(async () => app);
+		expect(mount).toHaveBeenCalledOnce();
+		expect(probes.plugins).toHaveBeenCalledOnce();
+		expect(probes.emoji).not.toHaveBeenCalled();
+		expect(probes.telemetry).not.toHaveBeenCalled();
+		expect(callbacks).toHaveLength(1);
+	} finally {
+		probes.pluginsReady.value = true;
+	}
 });

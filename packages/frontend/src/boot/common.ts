@@ -16,6 +16,7 @@ import {
 import { initPwaInstallCapture } from '@@/js/pwa-install.js';
 import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
 import { requestSwBootShellWarmup, scheduleSplashHandoff } from '@@/js/splash-handoff.js';
+import { cleanupLegacyTimelineSnapshotDatabase } from '@@/js/timeline-snapshot-cache.js';
 import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import defaultLightTheme from '@@/themes/l-light.json5';
 import defaultDarkTheme from '@@/themes/d-green-lime.json5';
@@ -46,7 +47,7 @@ import { applyTextAutospacePreference } from '@/utility/text-autospace.js';
 import { checkPreferencesBackupSuggestion } from '@/preferences/backup-suggestion.js';
 import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
-import { launchPlugins } from '@/plugin.js';
+import { launchPlugins, pluginsReady } from '@/plugin.js';
 import { initTelemetry } from '@/telemetry.js';
 
 export async function common(
@@ -447,6 +448,7 @@ export async function common(
 		deferCollectors: true,
 		version,
 		apiUrl,
+		mediaProxy: instance.mediaProxy,
 		sampleRate: (instance as { clientTelemetrySampleRate?: number }).clientTelemetrySampleRate ?? 1.0,
 		isDev: _DEV_,
 		getRoutePath: () => window.location.pathname,
@@ -454,6 +456,9 @@ export async function common(
 	app.mount(rootEl);
 	markBootPhase('app_mount');
 	isAppMounted = true;
+	if (!pluginsReady.value) {
+		void launchPlugins();
+	}
 
 	const savedFontFace = miLocalStorage.getItem('defaultFontFace');
 	if (savedFontFace && savedFontFace !== 'default') {
@@ -551,6 +556,7 @@ export async function common(
 		});
 		void initTelemetry(instance, app).catch(error => console.error('Failed to initialize telemetry:', error));
 		startExperienceTelemetryCollectors();
+		cleanupLegacyTimelineSnapshotDatabase();
 		void launchPlugins();
 	};
 	if (window.requestIdleCallback) window.requestIdleCallback(initializeExtras, { timeout: 1000 });

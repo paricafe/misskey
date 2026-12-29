@@ -9,6 +9,7 @@ export type BootTimelinePrefetchSlot<TItem> = {
 	key: string;
 	accountId: string | null;
 	startedAt: number;
+	failed: boolean;
 	controller: AbortController;
 	releaseOnce: () => void;
 	settled: Promise<{ ok: true; items: TItem[] } | { ok: false; error: unknown }>;
@@ -60,22 +61,28 @@ export function createBootTimelinePrefetchController<TItem>() {
 		} catch (error) {
 			runPromise = Promise.reject(error);
 		}
+		const nextSlot: BootTimelinePrefetchSlot<TItem> = {
+			key: opts.key,
+			accountId: opts.accountId,
+			startedAt: opts.now ?? Date.now(),
+			failed: false,
+			controller,
+			releaseOnce,
+			settled: null as unknown as BootTimelinePrefetchSlot<TItem>['settled'],
+		};
 		const settled = runPromise
 			.then(
 				(items) => ({ ok: true as const, items }),
-				(error: unknown) => ({ ok: false as const, error }),
+				(error: unknown) => {
+					nextSlot.failed = true;
+					return { ok: false as const, error };
+				},
 			)
 			.finally(() => {
 				releaseOnce();
 			});
-		slot = {
-			key: opts.key,
-			accountId: opts.accountId,
-			startedAt: opts.now ?? Date.now(),
-			controller,
-			releaseOnce,
-			settled,
-		};
+		nextSlot.settled = settled;
+		slot = nextSlot;
 	};
 
 	const consume = (opts: {
@@ -125,9 +132,18 @@ export function createBootTimelinePrefetchController<TItem>() {
 		});
 	};
 
+	const hasActiveKey = (accountId: string | null, key: string, now = Date.now()): boolean => (
+		slot !== null
+		&& !slot.failed
+		&& slot.accountId === accountId
+		&& slot.key === key
+		&& now - slot.startedAt <= MAX_BOOT_TIMELINE_PREFETCH_AGE_MS
+	);
+
 	return {
 		start,
 		consume,
+		hasActiveKey,
 		clear,
 	};
 }

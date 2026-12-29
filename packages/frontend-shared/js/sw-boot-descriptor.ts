@@ -13,6 +13,7 @@ export const ALLOWED_SW_BOOT_TIMELINE_ENDPOINTS = new Set<string>([
 	'notes/hybrid-timeline',
 	'notes/global-timeline',
 	'notes/user-list-timeline',
+	'antennas/notes',
 	'channels/timeline',
 ]);
 

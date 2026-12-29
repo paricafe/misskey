@@ -236,6 +236,7 @@ let deviceStore: PakkiDeviceStoreState = readDeviceStoreInitial();
 const storeListeners = new Map<string, Set<() => void>>();
 const anyStoreListeners = new Set<() => void>();
 const remoteSyncedDeviceFields = new Set<string>();
+const locallyModifiedGlobalDeviceFields = new Set<'accountTokens' | 'accountInfos'>();
 
 let restoreSuggestionFlag = false;
 const restoreSuggestionListeners = new Set<() => void>();
@@ -323,6 +324,7 @@ migrateLegacyNavPreferences();
 
 export function reloadPreferencesFromStorage(): void {
 	remoteSyncedDeviceFields.clear();
+	locallyModifiedGlobalDeviceFields.clear();
 	cachedProfile = readProfile();
 	migrateLegacyNavPreferences();
 	deviceStore = readDeviceStoreInitial();
@@ -669,10 +671,12 @@ export function setAnyStoreVal(key: string, value: unknown): void {
 		pakkiStorage.setItemAsJson(timelineStorageKey(), value);
 	} else if (key === 'visibility') {
 		const accountId = getCurrentAccountId();
+		if (accountId) remoteSyncedDeviceFields.add(`${accountId}:visibility`);
 		pakkiStorage.setItem(visibilityStorageKey(accountId), String(value));
 		if (accountId) void queueLegacyAccountDevicePatch(accountId, { visibility: value as PakkiNoteVisibility });
 	} else if (key === 'localOnly') {
 		const accountId = getCurrentAccountId();
+		if (accountId) remoteSyncedDeviceFields.add(`${accountId}:localOnly`);
 		pakkiStorage.setItem(localOnlyStorageKey(accountId), String(Boolean(value)));
 		if (accountId) void queueLegacyAccountDevicePatch(accountId, { localOnly: Boolean(value) });
 	} else if (key === 'recentlyUsedEmojis') {
@@ -690,6 +694,7 @@ export function setAnyStoreVal(key: string, value: unknown): void {
 	} else if (key === 'enablePreferencesAutoCloudBackup') {
 		pakkiStorage.setItem('pakki:autoCloudBackup', value ? 'true' : 'false');
 	} else if (key === 'accountTokens' || key === 'accountInfos') {
+		locallyModifiedGlobalDeviceFields.add(key);
 		void idbGet(ACCOUNT_DEVICE_STATE_KEY).then((prev) => {
 			const base = prev && typeof prev === 'object' ? { ...(prev as Record<string, unknown>) } : {};
 			base[key] = value;
@@ -721,6 +726,10 @@ export function setRememberedPublishState(visibility: PakkiNoteVisibility, local
 		...patchState,
 	};
 	if (accountId) {
+		remoteSyncedDeviceFields.add(`${accountId}:visibility`);
+		if (localOnly !== undefined) {
+			remoteSyncedDeviceFields.add(`${accountId}:localOnly`);
+		}
 		void queueLegacyAccountDevicePatch(accountId, {
 			visibility,
 			...(localOnly !== undefined ? { localOnly } : {}),
@@ -796,41 +805,53 @@ export async function hydrateLegacyAccountDeviceStore(accountIdOverride?: string
 		} | undefined>,
 	]);
 	if (isSigningOut()) return;
+	if (accountIdOverride === undefined && getCurrentAccountId() !== accountId) return;
+
+	const changedKeys = new Set<string>();
+	const patch: Partial<PakkiDeviceStoreState> = {};
 
 	if (accountState && typeof accountState === 'object') {
-		deviceStore = {
-			...deviceStore,
-			accountTokens: accountState.accountTokens ?? deviceStore.accountTokens,
-			accountInfos: accountState.accountInfos ?? deviceStore.accountInfos,
-		};
+		if (
+			!locallyModifiedGlobalDeviceFields.has('accountTokens')
+			&& accountState.accountTokens !== undefined
+			&& accountState.accountTokens !== deviceStore.accountTokens
+		) {
+			patch.accountTokens = accountState.accountTokens;
+			changedKeys.add('accountTokens');
+		}
+		if (
+			!locallyModifiedGlobalDeviceFields.has('accountInfos')
+			&& accountState.accountInfos !== undefined
+			&& accountState.accountInfos !== deviceStore.accountInfos
+		) {
+			patch.accountInfos = accountState.accountInfos;
+			changedKeys.add('accountInfos');
+		}
 	}
 
-	if (!raw) return;
-	const visKey = visibilityStorageKey(accountId);
-	const locKey = localOnlyStorageKey(accountId);
-	let changed = false;
-	const patch: Partial<PakkiDeviceStoreState> = {};
-	if (!remoteSyncedDeviceFields.has(`${accountId}:visibility`) && isValidVisibility(raw.visibility)) {
-		pakkiStorage.setItem(visKey, raw.visibility);
-		if (deviceStore.visibility !== raw.visibility) {
-			patch.visibility = raw.visibility;
-			changed = true;
+	if (raw) {
+		const visKey = visibilityStorageKey(accountId);
+		const locKey = localOnlyStorageKey(accountId);
+		if (!remoteSyncedDeviceFields.has(`${accountId}:visibility`) && isValidVisibility(raw.visibility)) {
+			pakkiStorage.setItem(visKey, raw.visibility);
+			if (deviceStore.visibility !== raw.visibility) {
+				patch.visibility = raw.visibility;
+				changedKeys.add('visibility');
+			}
+		}
+		if (!remoteSyncedDeviceFields.has(`${accountId}:localOnly`) && typeof raw.localOnly === 'boolean') {
+			pakkiStorage.setItem(locKey, String(raw.localOnly));
+			if (deviceStore.localOnly !== raw.localOnly) {
+				patch.localOnly = raw.localOnly;
+				changedKeys.add('localOnly');
+			}
 		}
 	}
-	if (!remoteSyncedDeviceFields.has(`${accountId}:localOnly`) && typeof raw.localOnly === 'boolean') {
-		pakkiStorage.setItem(locKey, String(raw.localOnly));
-		if (deviceStore.localOnly !== raw.localOnly) {
-			patch.localOnly = raw.localOnly;
-			changed = true;
-		}
-	}
-	if (changed) {
+
+	if (changedKeys.size > 0) {
 		deviceStore = { ...deviceStore, ...patch };
-		if (patch.visibility !== undefined) {
-			for (const fn of [...(storeListeners.get('visibility') ?? [])]) fn();
-		}
-		if (patch.localOnly !== undefined) {
-			for (const fn of [...(storeListeners.get('localOnly') ?? [])]) fn();
+		for (const key of changedKeys) {
+			for (const fn of [...(storeListeners.get(key) ?? [])]) fn();
 		}
 		for (const fn of [...anyStoreListeners]) fn();
 	}

@@ -111,10 +111,34 @@ export function isEligibleForAppShellFallback(url: URL, expectedOrigin = globalT
 	return !NON_SPA_PATH_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(prefix));
 }
 
+const BENIGN_ROOT_NAVIGATION_QUERY_PARAMS = new Set([
+	'fbclid',
+	'gclid',
+	'dclid',
+	'msclkid',
+	'twclid',
+	'igshid',
+	'mc_cid',
+	'mc_eid',
+	'ref_src',
+	'ref_url',
+]);
+
 export function isCleanRootNavigation(url: URL, expectedOrigin = globalThis.location.origin): boolean {
-	return url.origin === expectedOrigin
-		&& (url.pathname === '/' || url.pathname === '/timeline')
-		&& url.search === '';
+	if (url.origin !== expectedOrigin || (url.pathname !== '/' && url.pathname !== '/timeline')) {
+		return false;
+	}
+	if (url.search === '') return true;
+	for (const key of url.searchParams.keys()) {
+		const lower = key.toLowerCase();
+		if (!lower.startsWith('utm_') && !BENIGN_ROOT_NAVIGATION_QUERY_PARAMS.has(lower)) {
+			return false;
+		}
+		if (lower.startsWith('utm_') && !/^utm_[a-z0-9_]+$/.test(lower)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 export function isSsrContextDeepLinkPath(pathname: string): boolean {

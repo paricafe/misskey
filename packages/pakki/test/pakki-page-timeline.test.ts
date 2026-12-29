@@ -2239,7 +2239,7 @@ describe('PakkiTimelinePage component behavior', () => {
 		expect(host.textContent).toContain('Queued 105');
 	});
 
-	it('updates and scrubs IndexedDB snapshots across history-back resume and threadRoot deletion without resurrecting deleted threadRoot', async () => {
+	it('updates and scrubs in-memory savedFeeds across history-back resume and threadRoot deletion without writing or reading IDB snapshots', async () => {
 		const {
 			TIMELINE_SNAPSHOT_STORE_NAME,
 			captureTimelineSnapshotScope,
@@ -2352,16 +2352,14 @@ describe('PakkiTimelinePage component behavior', () => {
 			await flushMicrotasks();
 
 			const scope = captureTimelineSnapshotScope(localHost, 'me-1');
-			const initialSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-			expect(initialSnap?.notes.map((n) => n.id)).toEqual(['n-top', 'n-leaf']);
-			expect(initialSnap?.notes[1]?.threadRoot?.text).toBe('Secret thread root');
+			expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' })).toBeNull();
 
 			act(() => {
 				root.render(null);
 			});
 			await flushMicrotasks();
 			const savedHome = [...savedFeeds.entries()].find(([key]) => key.startsWith('home|'))?.[1];
-			expect(savedHome?.confirmedScope).toMatchObject({ accountId: 'me-1' });
+			expect(savedHome?.page.items.map((n: { id: string }) => n.id)).toEqual(['n-top', 'n-leaf']);
 
 			act(() => {
 				ingestPakkiNotes([makeNote({
@@ -2400,14 +2398,13 @@ describe('PakkiTimelinePage component behavior', () => {
 			ingestPakkiNotes([{ ...leafNote, threadRoot: undefined, myReaction: undefined, clippedCount: undefined }]);
 			expect(getPakkiNote('n-leaf')?.threadRoot).toBeNull();
 
-			const resumedSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-			expect(resumedSnap?.notes.map((n) => n.id)).toEqual(['n-leaf']);
-			expect(resumedSnap?.notes[0]?.threadRoot).toBeNull();
-
 			act(() => {
 				root.render(null);
 			});
 			await flushMicrotasks();
+			const postDeleteHome = [...savedFeeds.entries()].find(([key]) => key.startsWith('home|'))?.[1];
+			expect(postDeleteHome?.page.items.map((n: { id: string }) => n.id)).toEqual(['n-leaf']);
+			expect(postDeleteHome?.page.items[0]?.threadRoot).toBeNull();
 			savedFeeds.clear();
 
 			const coldNote = makeNote({ id: 'n-cold', text: 'Cold cached note' });
@@ -2426,16 +2423,8 @@ describe('PakkiTimelinePage component behavior', () => {
 			});
 			await flushMicrotasks();
 			await flushMicrotasks();
-			expect(host.textContent).toContain('Cold cached note');
-
-			act(() => {
-				markPakkiNoteDeleted('n-cold');
-			});
-			await flushMicrotasks();
-			flushPendingTimelineSnapshots();
-			await flushMicrotasks();
-
-			expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' })).toBeNull();
+			expect(host.textContent).not.toContain('Cold cached note');
+			expect(host.querySelector('button')).not.toBeNull();
 		} finally {
 			closeTimelineSnapshotDbForTest();
 			window.localStorage.clear();
@@ -2443,7 +2432,7 @@ describe('PakkiTimelinePage component behavior', () => {
 		}
 	});
 
-	it('drops stale poll details on cross-version threadRoot summary and refreshes reset poll into timeline and snapshot', async () => {
+	it('drops stale poll details on cross-version threadRoot summary and refreshes reset poll in memory', async () => {
 		const {
 			TIMELINE_SNAPSHOT_STORE_NAME,
 			captureTimelineSnapshotScope,
@@ -2622,12 +2611,8 @@ describe('PakkiTimelinePage component behavior', () => {
 				vi.advanceTimersByTime(10_000);
 			});
 			await flushMicrotasks();
-			flushPendingTimelineSnapshots();
-			await flushMicrotasks();
 
-			const scope = captureTimelineSnapshotScope(localHost, 'me-1');
-			const interimSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-			const interimRoot = interimSnap?.notes.find((n) => n.id === pollRootV1.id);
+			const interimRoot = getPakkiNote(pollRootV1.id);
 			expect(interimRoot?.text).toBe('Poll root v2 edited');
 			expect(interimRoot?.poll).toBeUndefined();
 			expect(notesShowCalls).toBe(1);
@@ -2644,15 +2629,11 @@ describe('PakkiTimelinePage component behavior', () => {
 				vi.advanceTimersByTime(10_000);
 			});
 			await flushMicrotasks();
-			flushPendingTimelineSnapshots();
-			await flushMicrotasks();
 
 			expect(notesShowCalls).toBe(4);
 			expect(host.textContent).toContain('Reset option');
 			expect(host.textContent).not.toContain('Old option');
-			const refreshedSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-			const refreshedRoot = refreshedSnap?.notes.find((n) => n.id === pollRootV1.id);
-			expect(refreshedRoot?.poll?.choices).toEqual([{ text: 'Reset option', votes: 0, isVoted: false }]);
+			expect(getPakkiNote(pollRootV1.id)?.poll?.choices).toEqual([{ text: 'Reset option', votes: 0, isVoted: false }]);
 		} finally {
 			vi.useRealTimers();
 			closeTimelineSnapshotDbForTest();
