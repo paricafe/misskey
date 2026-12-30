@@ -55,16 +55,38 @@ function assertSigninStepSafe(
 	}
 }
 
-async function canReuseCachedSession(baseUrl: string, expectedUsername: string): Promise<boolean> {
-	if (process.env.PARI_E2E_FORCE_REAUTH === '1' || !fs.existsSync(AUTH_STATE_PATH)) return false;
+export async function canReuseCachedSession(
+	baseUrl: string,
+	expectedUsername: string,
+	expectedVersion?: string,
+	options?: {
+		authStatePath?: string;
+		forceReauth?: boolean;
+		callApi?: typeof callMisskeyApi;
+	},
+): Promise<boolean> {
+	const authStatePath = options?.authStatePath ?? AUTH_STATE_PATH;
+	const forceReauth = options?.forceReauth ?? (process.env.PARI_E2E_FORCE_REAUTH === '1');
+	const api = options?.callApi ?? callMisskeyApi;
+	if (forceReauth || !fs.existsSync(authStatePath)) return false;
 	try {
-		const session = readNativeSessionFromStorageState(AUTH_STATE_PATH, baseUrl);
+		const session = readNativeSessionFromStorageState(authStatePath, baseUrl);
 		if (session.username.toLowerCase() !== expectedUsername.toLowerCase()) return false;
-		const meRes = await callMisskeyApi<{ id?: unknown; username?: unknown }>(baseUrl, 'i', {}, session.token);
+		let onlineVersion = expectedVersion;
+		if (onlineVersion === undefined) {
+			const metaRes = await api<{ version?: unknown }>(baseUrl, 'meta', {});
+			if (metaRes.status !== 200 || !metaRes.data || typeof metaRes.data !== 'object') return false;
+			if (typeof metaRes.data.version !== 'string') return false;
+			onlineVersion = metaRes.data.version;
+		}
+		if (typeof onlineVersion !== 'string' || onlineVersion.length === 0) return false;
+		if (session.lastVersion !== onlineVersion) return false;
+		if (session.v !== undefined && session.v !== onlineVersion) return false;
+		const meRes = await api<{ id?: unknown; username?: unknown }>(baseUrl, 'i', {}, session.token);
 		if (meRes.status !== 200 || !meRes.data || typeof meRes.data !== 'object') return false;
 		if (meRes.data.id !== session.userId) return false;
 		if (typeof meRes.data.username !== 'string' || meRes.data.username.toLowerCase() !== expectedUsername.toLowerCase()) return false;
-		fs.chmodSync(AUTH_STATE_PATH, 0o600);
+		fs.chmodSync(authStatePath, 0o600);
 		return true;
 	} catch {
 		return false;
@@ -73,8 +95,9 @@ async function canReuseCachedSession(baseUrl: string, expectedUsername: string):
 
 test('authenticate once and persist native storage state', async ({ page }) => {
 	const { username, password } = requireAuthCredentials(env);
-	await fetchMetaAndAssertSafe(env.baseUrl);
-	if (await canReuseCachedSession(env.baseUrl, username)) {
+	const meta = await fetchMetaAndAssertSafe(env.baseUrl);
+	const onlineVersion = typeof meta.version === 'string' ? meta.version : '';
+	if (await canReuseCachedSession(env.baseUrl, username, onlineVersion)) {
 		return;
 	}
 	const targetOrigin = new URL(env.baseUrl).origin;

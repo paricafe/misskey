@@ -20,6 +20,8 @@ export interface NativeSession {
 	userId: string;
 	username: string;
 	token: string;
+	lastVersion?: string;
+	v?: string;
 }
 
 const DEFAULT_BASE_URL = 'https://dev.pari.cafe';
@@ -206,9 +208,16 @@ export function readNativeSessionFromStorageState(
 	) {
 		throw new Error('Persisted session is missing a valid 16-character native Misskey session token.');
 	}
+	const readStringEntry = (key: string): string | undefined => {
+		const entry = items.find((item): item is { name?: unknown; value?: unknown } =>
+			Boolean(item) && typeof item === 'object' && (item as { name?: unknown }).name === key);
+		return typeof entry?.value === 'string' ? entry.value : undefined;
+	};
 	return {
 		userId: record.id,
 		username: record.username,
 		token: record.token,
+		lastVersion: readStringEntry('lastVersion'),
+		v: readStringEntry('v'),
 	};
 }
