@@ -353,6 +353,18 @@ describe('Pakki Batch 5B.0 Admin Foundation', () => {
 		const diff = container.querySelector('[data-pakki-code-diff="true"]');
 		expect(diff?.textContent).toContain('b');
 		expect(diff?.textContent).toContain('c');
+
+		const bigOld = Array.from({ length: 260 }, (_, i) => `line_${i}`).join('\n');
+		const bigNew = Array.from({ length: 260 }, (_, i) => (i === 130 ? 'line_130_changed' : `line_${i}`)).join('\n');
+		await act(async () => {
+			root.render(createElement(PakkiCodeDiff, { oldString: bigOld, newString: bigNew, context: 1 }));
+		});
+		const bigDiff = container.querySelector('[data-pakki-code-diff="true"]');
+		expect(bigDiff?.textContent).toContain('...');
+		expect(bigDiff?.textContent).toContain('line_129');
+		expect(bigDiff?.textContent).toContain('line_130_changed');
+		expect(bigDiff?.textContent).toContain('line_131');
+		expect(bigDiff?.textContent).not.toContain('line_50');
 	});
 
 	it('validates cells, highlights dirty/error rows, and deletes selection in PakkiDataGrid', async () => {
