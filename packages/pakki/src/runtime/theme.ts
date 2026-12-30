@@ -5,13 +5,40 @@
 
 import { isSafeMode } from '@@/js/config.js';
 import { observeDeviceDarkMode } from '@@/js/device-dark-mode.js';
-import type { PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/runtime/types.js';
+import { compile } from '@@/js/theme.js';
+import darkBaseTheme from '@@/themes/_dark.json5';
+import lightBaseTheme from '@@/themes/_light.json5';
+import type { PakkiCompiledTheme, PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/runtime/types.js';
 import { getPakkiBootThemeCache, getPakkiTheme } from '@/core/pakki-palette.js';
 import { commitPref, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { resolveViewportMode } from '@/core/viewport.js';
-import { compileTheme, toHexColorString } from '@/runtime/theme-compiler.js';
 import { revealPakkiTheme } from '@/ui/pakki-theme-motion.js';
+
+export function compileTheme(theme: PakkiThemeData): PakkiCompiledTheme {
+	const baseTheme = theme.base === 'dark' ? darkBaseTheme : lightBaseTheme;
+	const mergedProps: Record<string, string> = { ...baseTheme.props };
+	for (const [key, raw] of Object.entries(theme.props)) {
+		if (typeof raw !== 'string' || raw.trim() === '') {
+			delete mergedProps[key];
+		} else {
+			mergedProps[key] = raw;
+		}
+	}
+	return compile({
+		id: theme.id,
+		props: mergedProps,
+	});
+}
+
+export function toHexColorString(value: string): string {
+	const trimmed = value.trim();
+	if (/^#[0-9a-f]{3,8}$/i.test(trimmed)) return trimmed;
+	const rgbMatch = trimmed.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i);
+	if (!rgbMatch) return value;
+	const toHex = (n: string) => Math.max(0, Math.min(255, Number.parseInt(n, 10))).toString(16).padStart(2, '0');
+	return `#${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`;
+}
 
 let previewTheme: PakkiThemeData | null = null;
 let lastAppliedThemeKey: string | PakkiThemeData | null = null;
@@ -219,6 +246,9 @@ export function setPakkiFontPreset(preset: PakkiFontPreset): void {
 }
 
 export function setPreviewTheme(theme: PakkiThemeData | null): void {
+	if (theme != null) {
+		compileTheme(theme);
+	}
 	previewTheme = theme;
 	lastAppliedThemeKey = null;
 	lastAppliedBootKey = null;

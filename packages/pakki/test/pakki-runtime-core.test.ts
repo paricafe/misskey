@@ -8,7 +8,7 @@ import type * as Misskey from 'misskey-js';
 import type { AccountWithToken } from '@/runtime/session.js';
 import { createPakkiProfileFromExisting, isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { getPakkiTheme } from '@/core/pakki-palette.js';
-import { compileTheme } from '@/runtime/theme-compiler.js';
+import { compileTheme, toHexColorString } from '@/runtime/theme.js';
 import { createNoteReactionOutbox, makePersistentOutboxStorageKey, NOTE_REACTION_OUTBOX_NAMESPACE } from '@@/js/note-reaction-outbox.js';
 import { isPakkiNoteReactionPending } from '@/core/note-reactions.js';
 import {
@@ -1097,6 +1097,58 @@ describe('Pakki theme base merge, persistence, CSS var cleanup and contrast sele
 			props: { accent: '#4488ff', panelBorder: '' },
 		});
 		expect(htmlStyle.getPropertyValue('--MI_THEME-panelBorder')).toBe('');
+	});
+
+	it('compiles refs, guards LRU cache copies, converts rgb to hex, and keeps active theme intact on invalid preview', async () => {
+		const { setPreviewTheme } = await import('@/runtime/theme.js');
+		const baseTheme = getPakkiTheme(true, 'high');
+		const first = compileTheme({
+			id: 'lru-check',
+			name: 'LRU Check',
+			author: 'tester',
+			base: 'dark',
+			props: {
+				accent: '#336699',
+				panel: '@accent',
+				panelHighlight: ':alpha<0.5<@panel',
+			},
+		});
+		expect(first.panel).toBe('rgb(51, 102, 153)');
+		expect(first.panelHighlight).toBe('rgba(51, 102, 153, 0.5)');
+		first.accent = 'rgb(0, 0, 0)';
+		const second = compileTheme({
+			id: 'lru-check',
+			name: 'LRU Check',
+			author: 'tester',
+			base: 'dark',
+			props: {
+				accent: '#336699',
+				panel: '@accent',
+				panelHighlight: ':alpha<0.5<@panel',
+			},
+		});
+		expect(second.accent).toBe('rgb(51, 102, 153)');
+		expect(toHexColorString('rgb(51, 102, 153)')).toBe('#336699');
+		expect(toHexColorString('rgba(255, 0, 128, 0.5)')).toBe('#ff0080');
+		expect(toHexColorString('#abcdef')).toBe('#abcdef');
+
+		try {
+			setPreviewTheme(baseTheme);
+			const activeAccent = window.document.documentElement.style.getPropertyValue('--MI_THEME-accent');
+			expect(() => setPreviewTheme({
+				id: 'bad-cycle',
+				name: 'Bad Cycle',
+				author: 'tester',
+				base: 'dark',
+				props: {
+					accent: '@panel',
+					panel: '@accent',
+				},
+			})).toThrow(/circular/i);
+			expect(window.document.documentElement.style.getPropertyValue('--MI_THEME-accent')).toBe(activeAccent);
+		} finally {
+			setPreviewTheme(null);
+		}
 	});
 
 	it('ignores saved non-Pakki themes outside the editor preview and guards pakki-contrast.scss dark mode', async () => {
