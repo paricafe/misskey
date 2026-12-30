@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { pakkiStorage } from '../core/storage.js';
 import { attachEditorAutocomplete, PakkiAutocompleteController } from './autocomplete-controller.js';
 import { insertTextAtCaret } from './post-form-emoji-editor.js';
 import type { MutableRefObject, RefObject } from 'react';
@@ -173,7 +174,7 @@ export function usePakkiPostFormEditorBindings(params: {
 			{
 				onlyType: ['hashtag'],
 				runtimeHooks: {
-					onTextChange: setHashtags,
+					onTextChange: (next) => pakkiStorage.setJson('postFormHashtags', next),
 				},
 			},
 		);

@@ -63,6 +63,7 @@ export class PakkiAutocompleteController {
 	private currentMatch: PakkiAutocompleteMatch | null = null;
 	private currentPos: { x: number; y: number } = { x: 0, y: 0 };
 	private attached = false;
+	private attachedDoc: Document | null = null;
 
 	constructor(
 		target: PakkiAutocompleteTarget,
@@ -78,6 +79,8 @@ export class PakkiAutocompleteController {
 		this.runtimeHooks = options?.runtimeHooks ?? {};
 
 		this.onInput = this.onInput.bind(this);
+		this.onDocumentInput = this.onDocumentInput.bind(this);
+		this.onDocumentCompositionEnd = this.onDocumentCompositionEnd.bind(this);
 		this.onEmojiIntent = this.onEmojiIntent.bind(this);
 		this.close = this.close.bind(this);
 		this.complete = this.complete.bind(this);
@@ -99,7 +102,10 @@ export class PakkiAutocompleteController {
 	public attach(): void {
 		if (this.attached) return;
 		this.attached = true;
-		this.hostElement.addEventListener('input', this.onInput);
+		const doc = this.hostElement.ownerDocument;
+		this.attachedDoc = doc;
+		doc.addEventListener('input', this.onDocumentInput);
+		doc.addEventListener('compositionend', this.onDocumentCompositionEnd);
 		if (this.onlyType.includes('emoji')) {
 			this.hostElement.addEventListener('focusin', this.onEmojiIntent);
 			this.hostElement.addEventListener('pointerenter', this.onEmojiIntent);
@@ -109,7 +115,11 @@ export class PakkiAutocompleteController {
 	public detach(): void {
 		if (!this.attached) return;
 		this.attached = false;
-		this.hostElement.removeEventListener('input', this.onInput);
+		if (this.attachedDoc) {
+			this.attachedDoc.removeEventListener('input', this.onDocumentInput);
+			this.attachedDoc.removeEventListener('compositionend', this.onDocumentCompositionEnd);
+			this.attachedDoc = null;
+		}
 		if (this.onlyType.includes('emoji')) {
 			this.hostElement.removeEventListener('focusin', this.onEmojiIntent);
 			this.hostElement.removeEventListener('pointerenter', this.onEmojiIntent);
@@ -144,6 +154,25 @@ export class PakkiAutocompleteController {
 		}
 		const rect = this.hostElement.getBoundingClientRect();
 		return { x: rect.left, y: rect.top };
+	}
+
+	private isTargetEvent(ev: Event): boolean {
+		const eventTarget = ev.target;
+		if (eventTarget === this.hostElement) return true;
+		return !isNativeAutocompleteInput(this.target)
+			&& eventTarget instanceof Node
+			&& this.hostElement.contains(eventTarget);
+	}
+
+	private onDocumentInput(ev: Event): void {
+		if (!this.isTargetEvent(ev)) return;
+		if ((ev as { isComposing?: boolean }).isComposing) return;
+		this.onInput();
+	}
+
+	private onDocumentCompositionEnd(ev: Event): void {
+		if (!isNativeAutocompleteInput(this.target) || ev.target !== this.hostElement) return;
+		this.onInput();
 	}
 
 	private onInput(): void {

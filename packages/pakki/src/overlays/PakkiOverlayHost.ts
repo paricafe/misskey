@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Fragment, useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { markActionInteraction } from '@@/js/telemetry/index.js';
 import { pakkiApi } from '../core/api-client.js';
@@ -95,6 +95,8 @@ export function clearPakkiOverlaysForTest(): void {
 	notify();
 }
 
+const PakkiOverlayEntry = memo(({ entry }: { entry: OverlayEntry }) => entry.render());
+
 export function PakkiOverlayHost() {
 	const [entries, setEntries] = useState<OverlayEntry[]>(() => activeOverlays.slice());
 
@@ -109,7 +111,7 @@ export function PakkiOverlayHost() {
 		};
 	}, []);
 
-	const children = entries.map((entry) => h(Fragment, { key: entry.id }, entry.render()));
+	const children = entries.map((entry) => h(PakkiOverlayEntry, { key: entry.id, entry }));
 	return typeof window !== 'undefined' && window.document.body
 		? createPortal(children, window.document.body)
 		: children;

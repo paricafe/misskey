@@ -1109,6 +1109,219 @@ describe('Pakki Composer suite', () => {
 				textarea.remove();
 			}
 		});
+
+		it('preserves every keystroke on controlled CW, text, and hashtag inputs inside PakkiOverlayHost across :smile, :cat:, IME composition, and blur', async () => {
+			vi.useFakeTimers();
+			pakkiStorage.setJson('postFormWithHashtags', true);
+			pakkiStorage.setJson('hashtags', ['misskey']);
+			await act(async () => {
+				overlayRoot.unmount();
+				clearPakkiOverlaysForTest();
+			});
+
+			const prevActEnv = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+			const win = window as Window & { event?: Event };
+			const setRawValue = (el: HTMLTextAreaElement | HTMLInputElement, nextValue: string) => {
+				const proto = el instanceof window.HTMLTextAreaElement
+					? window.HTMLTextAreaElement.prototype
+					: window.HTMLInputElement.prototype;
+				Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, nextValue);
+				el.setSelectionRange(nextValue.length, nextValue.length);
+			};
+			const flushMicrotasks = async () => {
+				await Promise.resolve();
+				await Promise.resolve();
+			};
+			const browserNativeInput = async (
+				el: HTMLTextAreaElement | HTMLInputElement,
+				nextValue: string,
+				init?: { data?: string; inputType?: string; isComposing?: boolean },
+			) => {
+				setRawValue(el, nextValue);
+				const prev = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+				(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+				try {
+					const eventInit = {
+						bubbles: false,
+						data: init?.data ?? nextValue.slice(-1),
+						inputType: init?.inputType ?? 'insertText',
+						isComposing: init?.isComposing ?? false,
+					};
+					const dispatchPhase = async (node: EventTarget, withTarget: boolean) => {
+						const ev = new window.InputEvent('input', eventInit);
+						if (withTarget) {
+							Object.defineProperty(ev, 'target', { value: el });
+							Object.defineProperty(ev, 'srcElement', { value: el });
+						}
+						win.event = ev;
+						try {
+							node.dispatchEvent(ev);
+						} finally {
+							win.event = undefined;
+						}
+						await flushMicrotasks();
+					};
+					await dispatchPhase(el, false);
+					await dispatchPhase(window.document.body, true);
+					await dispatchPhase(window.document, true);
+				} finally {
+					(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = prev;
+				}
+			};
+			const typeSequentially = async (el: HTMLTextAreaElement | HTMLInputElement, text: string) => {
+				let acc = '';
+				for (const ch of text) {
+					acc += ch;
+					await browserNativeInput(el, acc, { data: ch });
+					expect(el.value).toBe(acc);
+				}
+			};
+
+			try {
+				await act(async () => {
+					root.render(h(PakkiPostFormProvider, {
+						value: {
+							renderEmojiInPostForm: false,
+							currentUser: createMockUser(),
+							accounts: [createMockUser()],
+							maxNoteTextLength: 3000,
+							maxCwTextLength: 100,
+							defaultVisibility: 'public',
+							defaultLocalOnly: false,
+							reactionAcceptance: null,
+						},
+					}, h(PakkiOverlayHost)));
+				});
+				await act(async () => {
+					void pakkiPost();
+				});
+				await flushTimers();
+
+				const cwToggle = window.document.querySelector('[data-testid="post-form-cw-toggle"]') as HTMLButtonElement;
+				expect(cwToggle).not.toBeNull();
+				await act(async () => {
+					clickElement(cwToggle);
+				});
+				await flushTimers();
+
+				const cwInput = window.document.querySelector('[data-testid="post-form-cw"]') as HTMLTextAreaElement;
+				expect(cwInput).not.toBeNull();
+				cwInput.focus();
+
+				await typeSequentially(cwInput, ':smile');
+				await flushTimers();
+				const smilePopup = window.document.querySelector('[data-pakki-autocomplete="emoji"]');
+				expect(smilePopup).not.toBeNull();
+				expect(smilePopup?.textContent).toContain('smile');
+
+				const smileOptions = Array.from(smilePopup!.querySelectorAll<HTMLElement>('[role="option"]'));
+				const smileIdx = smileOptions.findIndex((opt) => opt.querySelector('img[alt="😄"]') != null);
+				expect(smileIdx).toBeGreaterThanOrEqual(0);
+				for (let i = 0; i <= smileIdx; i++) {
+					await act(async () => {
+						cwInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+					});
+				}
+				await act(async () => {
+					cwInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+					await flushMicrotasks();
+				});
+				await flushTimers();
+				expect(cwInput.value).toBe('😄 ');
+
+				await browserNativeInput(cwInput, '', { data: '', inputType: 'deleteContentBackward' });
+				expect(cwInput.value).toBe('');
+				await typeSequentially(cwInput, ':cat:');
+				await flushTimers();
+				const catPopup = window.document.querySelector('[data-pakki-autocomplete="emojiComplete"]');
+				expect(catPopup).not.toBeNull();
+				expect(catPopup?.querySelector('img[alt="🐱"]')).not.toBeNull();
+
+				await act(async () => {
+					cwInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+				});
+				await act(async () => {
+					cwInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+					await flushMicrotasks();
+				});
+				await flushTimers();
+				expect(cwInput.value).toBe('🐱');
+
+				await browserNativeInput(cwInput, '', { data: '', inputType: 'deleteContentBackward' });
+				await browserNativeInput(cwInput, '#', { data: '#' });
+				await flushTimers();
+				expect(window.document.querySelector('[data-pakki-autocomplete="hashtag"]')).not.toBeNull();
+
+				await act(async () => {
+					cwInput.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }));
+				});
+				await browserNativeInput(cwInput, '#biaoqian', { data: 'biaoqian', inputType: 'insertCompositionText', isComposing: true });
+				await act(async () => {
+					const imeEnter = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+					Object.defineProperty(imeEnter, 'isComposing', { value: true });
+					cwInput.dispatchEvent(imeEnter);
+				});
+				expect(cwInput.value).toBe('#biaoqian');
+
+				await browserNativeInput(cwInput, '#标签', { data: '标签', inputType: 'insertCompositionText', isComposing: true });
+				await act(async () => {
+					const compEnd = new window.CompositionEvent('compositionend', { bubbles: true });
+					Object.defineProperty(compEnd, 'data', { value: '标签' });
+					cwInput.dispatchEvent(compEnd);
+				});
+				await flushTimers(180);
+				expect(cwInput.value).toBe('#标签');
+				expect(apiMock).toHaveBeenCalledWith(
+					'hashtags/search',
+					expect.objectContaining({ query: '标签' }),
+					undefined,
+				);
+				expect(window.document.querySelector('[data-pakki-autocomplete="hashtag"]')).not.toBeNull();
+
+				await act(async () => {
+					window.document.body.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+				});
+				await flushTimers();
+				expect(window.document.querySelector('[data-pakki-autocomplete="hashtag"]')).toBeNull();
+				expect(cwInput.value).toBe('#标签');
+
+				const mainText = window.document.querySelector('[data-testid="post-form-text"]') as HTMLTextAreaElement;
+				expect(mainText).not.toBeNull();
+				mainText.focus();
+				await typeSequentially(mainText, ':cat:');
+				await flushTimers();
+				expect(window.document.querySelector('[data-pakki-autocomplete="emojiComplete"]')).not.toBeNull();
+				await act(async () => {
+					mainText.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+				});
+				await act(async () => {
+					mainText.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+					await flushMicrotasks();
+				});
+				await flushTimers();
+				expect(mainText.value).toBe('🐱');
+
+				const hashtagsInput = window.document.querySelector('[data-testid="post-form-hashtags"]') as HTMLInputElement;
+				expect(hashtagsInput).not.toBeNull();
+				hashtagsInput.focus();
+				await typeSequentially(hashtagsInput, '#miss');
+				await flushTimers(180);
+				const tagPopup = window.document.querySelector('[data-pakki-autocomplete="hashtag"]');
+				expect(tagPopup).not.toBeNull();
+				await act(async () => {
+					hashtagsInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+				});
+				await act(async () => {
+					hashtagsInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+					await flushMicrotasks();
+				});
+				await flushTimers();
+				expect(hashtagsInput.value).toBe('#misskey ');
+				expect(pakkiStorage.getJson<string>('postFormHashtags')).toBe('#misskey ');
+			} finally {
+				(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+			}
+		});
 	});
 
 	describe('PakkiPostFormEmojiEditor', () => {
