@@ -6,6 +6,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as offthreadCoreModule from '@@/js/offthread-compute-core.js';
 import {
 	compileCustomEmojiIndex,
 	compileUnicodeEmojiIndex,
@@ -45,6 +46,8 @@ import {
 	resetPakkiEmojiPickersForTest,
 	searchPakkiEmojis,
 } from '../src/emoji/index.js';
+import { searchAutocompleteExactUnicodeEmojis } from '../src/composer/autocomplete.js';
+import { emojilist } from '@@/js/emojilist.js';
 import {
 	clearMfmParseCacheForTest,
 	hasPakkiMfmCached,
@@ -432,6 +435,55 @@ describe('pakki offthread compute integration', () => {
 			sharedSpy.mockRestore();
 			idleSpy.mockRestore();
 			chunkedSpy.mockRestore();
+			client.dispose();
+		}
+	});
+
+	it('recycles shared fallback search index on idle timeout and reuses exact unicode shortcode lookup', () => {
+		vi.useFakeTimers();
+		const compileCustomSpy = vi.spyOn(offthreadCoreModule, 'compileCustomEmojiIndex');
+		const compileUnicodeSpy = vi.spyOn(offthreadCoreModule, 'compileUnicodeEmojiIndex');
+		const client = createOffthreadComputeClient({
+			createWorker: () => null,
+			idleTimeoutMs: 300_000,
+			hiddenIdleTimeoutMs: 60_000,
+		});
+		const sharedSpy = vi.spyOn(offthreadClientModule, 'getSharedOffthreadComputeClient').mockReturnValue(client);
+		try {
+			const emojis = [makeEmoji('idle_neko', ['cat_idle'])];
+			const extra = { en: { '🐱': ['NekoWord'] } };
+			const first = searchPakkiEmojis('idle_neko', {
+				customEmojis: emojis,
+				additionalUnicodeEmojiIndexes: extra,
+			});
+			expect(first.custom.map((item) => item.name)).toEqual(['idle_neko']);
+			expect(compileCustomSpy).toHaveBeenCalledTimes(1);
+			expect(compileUnicodeSpy).toHaveBeenCalledTimes(1);
+
+			expect(searchPakkiEmojis('nekoword', {
+				customEmojis: emojis,
+				additionalUnicodeEmojiIndexes: extra,
+			}).unicode.map((item) => item.char)).toEqual(['🐱']);
+			expect(compileCustomSpy).toHaveBeenCalledTimes(1);
+			expect(compileUnicodeSpy).toHaveBeenCalledTimes(1);
+
+			vi.advanceTimersByTime(300_000);
+
+			const afterRecycle = searchPakkiEmojis('cat_idle', { customEmojis: emojis });
+			expect(afterRecycle.custom.map((item) => item.name)).toEqual(['idle_neko']);
+			expect(compileCustomSpy).toHaveBeenCalledTimes(2);
+			expect(compileUnicodeSpy).toHaveBeenCalledTimes(2);
+
+			const flag = emojilist.find((e) => e.category === 'flags')!;
+			const cat = emojilist.find((e) => e.name === 'cat' && e.category !== 'flags')!;
+			expect(searchAutocompleteExactUnicodeEmojis(flag.name)).toEqual([]);
+			expect(searchAutocompleteExactUnicodeEmojis('CAT', { en: { [flag.char]: ['cat'] } })).toEqual([
+				{ emoji: cat.char, name: cat.name },
+			]);
+		} finally {
+			sharedSpy.mockRestore();
+			compileCustomSpy.mockRestore();
+			compileUnicodeSpy.mockRestore();
 			client.dispose();
 		}
 	});

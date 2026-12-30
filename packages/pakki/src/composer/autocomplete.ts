@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { emojilist, getEmojiName } from '@@/js/emojilist.js';
+import { emojilist, getEmojiName, searchExactUnicodeEmojis } from '@@/js/emojilist.js';
 import { MFM_PARAMS, MFM_TAGS } from '@@/js/const.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
@@ -553,36 +553,7 @@ export function searchAutocompleteExactUnicodeEmojis(
 	additionalUnicodeEmojiIndexes?: Record<string, Record<string, string[]>>,
 	max = 30,
 ): PakkiAutocompleteEmojiDef[] {
-	if (!query) return [];
-	const lowerQ = query.toLowerCase();
-	const matched = new Map<string, PakkiAutocompleteEmojiDef>();
-
-	for (const uni of emojilist) {
-		if (uni.category === 'flags') continue;
-		if (uni.name === lowerQ) {
-			matched.set(uni.char, { emoji: uni.char, name: uni.name });
-			if (matched.size >= max) return Array.from(matched.values());
-		}
-	}
-
-	if (additionalUnicodeEmojiIndexes) {
-		for (const index of Object.values(additionalUnicodeEmojiIndexes)) {
-			for (const uni of emojilist) {
-				if (uni.category === 'flags' || matched.has(uni.char)) continue;
-				const exactKw = index[uni.char]?.find((kw) => kw.toLowerCase() === lowerQ);
-				if (exactKw) {
-					matched.set(uni.char, {
-						emoji: uni.char,
-						name: exactKw,
-						aliasOf: uni.name,
-					});
-					if (matched.size >= max) return Array.from(matched.values());
-				}
-			}
-		}
-	}
-
-	return Array.from(matched.values());
+	return searchExactUnicodeEmojis(query, additionalUnicodeEmojiIndexes, max);
 }
 
 export function getAutocompleteMfmTags(query: string): string[] {

@@ -135,6 +135,23 @@ export function createOffthreadComputeClient(options: {
 	let fallbackCustomVersion = -1;
 	let fallbackCustomIndex: CompiledCustomEmojiIndex | null = null;
 
+	const customSourceVersions = new WeakMap<readonly { name: string; aliases?: readonly string[] }[], number>();
+	let nextAutoCustomVersion = 1_000_000_000;
+	const resolveCustomVersion = (
+		emojis: readonly { name: string; aliases?: readonly string[] }[],
+		explicitVersion?: number,
+	): number => {
+		if (explicitVersion !== undefined) {
+			customSourceVersions.set(emojis, explicitVersion);
+			return explicitVersion;
+		}
+		const existing = customSourceVersions.get(emojis);
+		if (existing !== undefined) return existing;
+		const assigned = nextAutoCustomVersion++;
+		customSourceVersions.set(emojis, assigned);
+		return assigned;
+	};
+
 	const unicodeBaseVersions = new WeakMap<readonly { name: string; char: string }[], number>();
 	let nextUnicodeBaseVersion = 1;
 	let latestUnicodeBaseVersion = -1;
@@ -501,6 +518,7 @@ export function createOffthreadComputeClient(options: {
 	return {
 		syncCustomCatalog(version, emojis) {
 			if (disposed) return;
+			resolveCustomVersion(emojis, version);
 			recordCustomCatalog(version, emojis);
 			if (worker !== null && !workerFailed) {
 				syncCustomIfNeeded(worker);
@@ -532,10 +550,11 @@ export function createOffthreadComputeClient(options: {
 			const normalized = rawQuery.toLowerCase();
 			if (normalized === '') return { customIndices: [], unicodeIndices: [] };
 			const max = opts.max ?? 100;
-			const includeCustom = Boolean(opts.customEmojis && opts.customEmojis.length > 0 && opts.customVersion !== undefined);
+			const includeCustom = Boolean(opts.customEmojis && opts.customEmojis.length > 0);
 			const includeUnicode = Boolean(opts.unicodeBase && opts.unicodeBase.length > 0);
-			if (includeCustom && opts.customEmojis && opts.customVersion !== undefined) {
-				recordCustomCatalog(opts.customVersion, opts.customEmojis);
+			if (includeCustom && opts.customEmojis) {
+				const customVer = resolveCustomVersion(opts.customEmojis, opts.customVersion);
+				recordCustomCatalog(customVer, opts.customEmojis);
 			}
 			if (includeUnicode && opts.unicodeBase) {
 				const baseVer = getUnicodeBaseVersion(opts.unicodeBase);
@@ -564,10 +583,11 @@ export function createOffthreadComputeClient(options: {
 				return Promise.resolve({ customIndices: [], unicodeIndices: [] });
 			}
 			const max = opts.max ?? 100;
-			const includeCustom = Boolean(opts.customEmojis && opts.customEmojis.length > 0 && opts.customVersion !== undefined);
+			const includeCustom = Boolean(opts.customEmojis && opts.customEmojis.length > 0);
 			const includeUnicode = Boolean(opts.unicodeBase && opts.unicodeBase.length > 0);
-			if (includeCustom && opts.customEmojis && opts.customVersion !== undefined) {
-				recordCustomCatalog(opts.customVersion, opts.customEmojis);
+			if (includeCustom && opts.customEmojis) {
+				const customVer = resolveCustomVersion(opts.customEmojis, opts.customVersion);
+				recordCustomCatalog(customVer, opts.customEmojis);
 			}
 			if (includeUnicode && opts.unicodeBase) {
 				const baseVer = getUnicodeBaseVersion(opts.unicodeBase);

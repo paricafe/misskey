@@ -6,6 +6,7 @@
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/vue';
 import { nextTick } from 'vue';
+import { emojilist, searchExactUnicodeEmojis } from '@@/js/emojilist.js';
 import {
 	compileCustomEmojiIndex,
 	searchCompiledCustomEmojis,
@@ -256,6 +257,54 @@ describe('MkAutocomplete component', () => {
 		} finally {
 			textarea.remove();
 			customEmojis.value = [];
+		}
+	});
+
+	test('matches exact unicode shortcodes with flags excluded, casing preserved, aliasOf set, and max respected', async () => {
+		const flagEmoji = emojilist.find((e) => e.category === 'flags')!;
+		const catEmoji = emojilist.find((e) => e.name === 'cat' && e.category !== 'flags')!;
+		const dogEmoji = emojilist.find((e) => e.name === 'dog' && e.category !== 'flags')!;
+		const [firstExtra, secondExtra] = emojilist.indexOf(catEmoji) < emojilist.indexOf(dogEmoji)
+			? [catEmoji, dogEmoji]
+			: [dogEmoji, catEmoji];
+		const extra = {
+			custom: {
+				[flagEmoji.char]: ['cat'],
+				[catEmoji.char]: ['CatAlias', 'catalias'],
+				[dogEmoji.char]: ['CatAlias', 'CAT'],
+			},
+		};
+
+		expect(searchExactUnicodeEmojis(null, extra)).toEqual([]);
+		expect(searchExactUnicodeEmojis(flagEmoji.name, extra)).toEqual([]);
+		expect(searchExactUnicodeEmojis('cat', extra)).toEqual([
+			{ emoji: catEmoji.char, name: catEmoji.name },
+			{ emoji: dogEmoji.char, name: 'CAT', aliasOf: dogEmoji.name },
+		]);
+		expect(searchExactUnicodeEmojis('catalias', extra, 1)).toEqual([
+			{ emoji: firstExtra.char, name: 'CatAlias', aliasOf: firstExtra.name },
+		]);
+		expect(searchExactUnicodeEmojis('catalias', extra, 5)).toEqual([
+			{ emoji: firstExtra.char, name: 'CatAlias', aliasOf: firstExtra.name },
+			{ emoji: secondExtra.char, name: 'CatAlias', aliasOf: secondExtra.name },
+		]);
+
+		const { store } = await import('@/store.js');
+		const prevExtra = store.s.additionalUnicodeEmojiIndexes;
+		store.s.additionalUnicodeEmojiIndexes = extra;
+		const { default: MkAutocomplete } = await import('@/components/MkAutocomplete.vue');
+		const textarea = document.createElement('textarea');
+		try {
+			const result = render(MkAutocomplete, {
+				props: { type: 'emojiComplete', q: 'CATALIAS', textarea, close: vi.fn(), x: 0, y: 0 },
+				global: { stubs: { MkCustomEmoji: true, MkEmoji: true, MkUserName: true } },
+			});
+			await nextTick();
+			await nextTick();
+			const texts = Array.from(result.container.querySelectorAll('li')).map((el) => el.textContent);
+			expect(texts).toEqual([`CatAlias(${firstExtra.name})`, `CatAlias(${secondExtra.name})`]);
+		} finally {
+			store.s.additionalUnicodeEmojiIndexes = prevExtra;
 		}
 	});
 });

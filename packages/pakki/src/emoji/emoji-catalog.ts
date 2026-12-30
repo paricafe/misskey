@@ -12,18 +12,7 @@ import {
 	getUnicodeEmoji,
 	unicodeEmojiCategories,
 } from '@@/js/emojilist.js';
-import {
-	compileCustomEmojiIndex,
-	compileUnicodeEmojiIndex,
-	searchCompiledCustomEmojis,
-	searchCompiledUnicodeEmojis,
-	toCompactCustomEmojis,
-	toCompactUnicodeEmojis,
-} from '@@/js/offthread-compute-core.js';
-import type {
-	CompiledCustomEmojiIndex,
-	CompiledUnicodeEmojiIndex,
-} from '@@/js/offthread-compute-core.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { pakkiStorage } from '../core/storage.js';
 import type { ReactNode } from 'react';
 import type * as Misskey from 'misskey-js';
@@ -97,38 +86,6 @@ export type PakkiEmojiSearchResult = {
 
 const RECENTLY_USED_EMOJIS_STORAGE_KEY = 'pakki:recentlyUsedEmojis';
 const catalogCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], PakkiCustomEmojiCatalog>();
-const customSearchIndexCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], CompiledCustomEmojiIndex>();
-let cachedUnicodeBaseRef: readonly UnicodeEmojiDef[] | null = null;
-let cachedUnicodeExtraRefs: readonly Record<string, readonly string[]>[] = [];
-let cachedUnicodeSearchIndex: CompiledUnicodeEmojiIndex | null = null;
-
-function getPakkiCustomSearchIndex(emojis: readonly Misskey.entities.EmojiSimple[]): CompiledCustomEmojiIndex {
-	const cached = customSearchIndexCache.get(emojis);
-	if (cached) return cached;
-	const compiled = compileCustomEmojiIndex(toCompactCustomEmojis(emojis));
-	customSearchIndexCache.set(emojis, compiled);
-	return compiled;
-}
-
-function getPakkiUnicodeSearchIndex(additionalIndexes: readonly Record<string, readonly string[]>[]): CompiledUnicodeEmojiIndex {
-	const sameBase = cachedUnicodeBaseRef === emojilist;
-	let sameExtra = sameBase && additionalIndexes.length === cachedUnicodeExtraRefs.length;
-	if (sameExtra) {
-		for (let i = 0; i < additionalIndexes.length; i++) {
-			if (additionalIndexes[i] !== cachedUnicodeExtraRefs[i]) {
-				sameExtra = false;
-				break;
-			}
-		}
-	}
-	if (sameExtra && cachedUnicodeSearchIndex) {
-		return cachedUnicodeSearchIndex;
-	}
-	cachedUnicodeBaseRef = emojilist;
-	cachedUnicodeExtraRefs = [...additionalIndexes];
-	cachedUnicodeSearchIndex = compileUnicodeEmojiIndex(toCompactUnicodeEmojis(emojilist), cachedUnicodeExtraRefs);
-	return cachedUnicodeSearchIndex;
-}
 
 function normalizeCategoryParts(rawCategory: string | null | undefined): string[] {
 	if (!rawCategory || rawCategory === 'null') return [];
@@ -234,18 +191,26 @@ export function searchPakkiEmojis(
 		return { custom: [], unicode: [] };
 	}
 
-	const customIndices = searchCompiledCustomEmojis(getPakkiCustomSearchIndex(opts.customEmojis), newQ, max, rawQ);
+	const res = getSharedOffthreadComputeClient().searchEmojisSync({
+		query: rawQ,
+		max,
+		customEmojis: opts.customEmojis,
+		unicodeBase: emojilist,
+		additionalUnicodeIndexes: Object.values(opts.additionalUnicodeEmojiIndexes ?? {}),
+	});
+	if (!res) {
+		return { custom: [], unicode: [] };
+	}
+
 	const custom: Misskey.entities.EmojiSimple[] = [];
-	for (let i = 0; i < customIndices.length; i++) {
-		const emoji = opts.customEmojis[customIndices[i]!];
+	for (let i = 0; i < res.customIndices.length; i++) {
+		const emoji = opts.customEmojis[res.customIndices[i]!];
 		if (emoji) custom.push(emoji);
 	}
 
-	const additionalIndexes = Object.values(opts.additionalUnicodeEmojiIndexes ?? {});
-	const unicodeIndices = searchCompiledUnicodeEmojis(getPakkiUnicodeSearchIndex(additionalIndexes), newQ, max);
 	const unicode: UnicodeEmojiDef[] = [];
-	for (let i = 0; i < unicodeIndices.length; i++) {
-		const emoji = emojilist[unicodeIndices[i]!];
+	for (let i = 0; i < res.unicodeIndices.length; i++) {
+		const emoji = emojilist[res.unicodeIndices[i]!];
 		if (emoji) unicode.push(emoji);
 	}
 

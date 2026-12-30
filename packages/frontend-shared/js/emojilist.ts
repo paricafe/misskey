@@ -98,3 +98,112 @@ export interface CustomEmojiFolderTree {
 	category: string;
 	children: CustomEmojiFolderTree[];
 }
+
+export type ExactUnicodeEmojiMatch = {
+	emoji: string;
+	name: string;
+	aliasOf?: string;
+};
+
+type ExtraExactEntry = {
+	uni: UnicodeEmojiDef;
+	keyword: string;
+};
+
+let _nonFlagEmojis: UnicodeEmojiDef[] | null = null;
+let _nonFlagExactNameMap: Map<string, UnicodeEmojiDef[]> | null = null;
+const _compiledExtraExactCache = new WeakMap<Record<string, readonly string[]>, Map<string, ExtraExactEntry[]>>();
+
+function getNonFlagEmojis(): UnicodeEmojiDef[] {
+	if (_nonFlagEmojis) return _nonFlagEmojis;
+	const list: UnicodeEmojiDef[] = [];
+	const nameMap = new Map<string, UnicodeEmojiDef[]>();
+	for (let i = 0; i < emojilist.length; i++) {
+		const emo = emojilist[i]!;
+		if (emo.category === 'flags') continue;
+		list.push(emo);
+		const lowerName = emo.name.toLowerCase();
+		const bucket = nameMap.get(lowerName);
+		if (bucket) {
+			bucket.push(emo);
+		} else {
+			nameMap.set(lowerName, [emo]);
+		}
+	}
+	_nonFlagEmojis = list;
+	_nonFlagExactNameMap = nameMap;
+	return list;
+}
+
+function getNonFlagExactNameMap(): Map<string, UnicodeEmojiDef[]> {
+	if (!_nonFlagExactNameMap) getNonFlagEmojis();
+	return _nonFlagExactNameMap!;
+}
+
+function getCompiledExtraExactMap(index: Record<string, readonly string[]>): Map<string, ExtraExactEntry[]> {
+	const cached = _compiledExtraExactCache.get(index);
+	if (cached) return cached;
+	const map = new Map<string, ExtraExactEntry[]>();
+	const nonFlags = getNonFlagEmojis();
+	for (let i = 0; i < nonFlags.length; i++) {
+		const uni = nonFlags[i]!;
+		const keywords = index[uni.char];
+		if (!keywords || keywords.length === 0) continue;
+		const seenLowerForChar = new Set<string>();
+		for (let k = 0; k < keywords.length; k++) {
+			const keyword = keywords[k]!;
+			const lowerKw = keyword.toLowerCase();
+			if (seenLowerForChar.has(lowerKw)) continue;
+			seenLowerForChar.add(lowerKw);
+			const bucket = map.get(lowerKw);
+			if (bucket) {
+				bucket.push({ uni, keyword });
+			} else {
+				map.set(lowerKw, [{ uni, keyword }]);
+			}
+		}
+	}
+	_compiledExtraExactCache.set(index, map);
+	return map;
+}
+
+export function searchExactUnicodeEmojis(
+	query: string | null | undefined,
+	additionalUnicodeIndexes?: Record<string, Record<string, readonly string[]>> | readonly Record<string, readonly string[]>[],
+	max = 30,
+): ExactUnicodeEmojiMatch[] {
+	if (!query || max <= 0) return [];
+	const lowerQ = query.toLowerCase();
+	const out: ExactUnicodeEmojiMatch[] = [];
+	const seen = new Set<string>();
+
+	const baseMatches = getNonFlagExactNameMap().get(lowerQ);
+	if (baseMatches) {
+		for (let i = 0; i < baseMatches.length; i++) {
+			const uni = baseMatches[i]!;
+			if (seen.has(uni.char)) continue;
+			seen.add(uni.char);
+			out.push({ emoji: uni.char, name: uni.name });
+			if (out.length >= max) return out;
+		}
+	}
+
+	if (additionalUnicodeIndexes) {
+		const dicts = Array.isArray(additionalUnicodeIndexes)
+			? additionalUnicodeIndexes
+			: Object.values(additionalUnicodeIndexes);
+		for (let d = 0; d < dicts.length; d++) {
+			const matches = getCompiledExtraExactMap(dicts[d]!).get(lowerQ);
+			if (!matches) continue;
+			for (let i = 0; i < matches.length; i++) {
+				const { uni, keyword } = matches[i]!;
+				if (seen.has(uni.char)) continue;
+				seen.add(uni.char);
+				out.push({ emoji: uni.char, name: keyword, aliasOf: uni.name });
+				if (out.length >= max) return out;
+			}
+		}
+	}
+
+	return out;
+}

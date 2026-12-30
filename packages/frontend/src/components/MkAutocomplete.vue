@@ -45,7 +45,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts">
 import { ref, useTemplateRef, computed, onUpdated, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import * as Misskey from 'misskey-js';
-import { emojilist } from '@@/js/emojilist.js';
+import { emojilist, searchExactUnicodeEmojis } from '@@/js/emojilist.js';
 import { char2twemojiFilePath, char2fluentEmojiFilePath } from '@@/js/emoji-base.js';
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { MFM_TAGS, MFM_PARAMS } from '@@/js/const.js';
@@ -117,32 +117,11 @@ function searchRecentEmojis(recents: readonly string[]): EmojiDef[] {
 }
 
 function searchExactUnicode(query: string | null, max = 30): EmojiDef[] {
-	if (!query) return [];
-	const lowerQ = query.toLowerCase();
 	const char2path = getChar2Path();
-	const matched = new Map<string, EmojiDef>();
-	for (const uni of lib) {
-		if (uni.name === lowerQ) {
-			matched.set(uni.char, { emoji: uni.char, name: uni.name, url: char2path(uni.char) });
-			if (matched.size >= max) return Array.from(matched.values());
-		}
-	}
-	for (const index of Object.values(store.s.additionalUnicodeEmojiIndexes)) {
-		for (const uni of lib) {
-			if (matched.has(uni.char)) continue;
-			const exactKw = index[uni.char]?.find(kw => kw.toLowerCase() === lowerQ);
-			if (exactKw) {
-				matched.set(uni.char, {
-					emoji: uni.char,
-					name: exactKw,
-					aliasOf: uni.name,
-					url: char2path(uni.char),
-				});
-				if (matched.size >= max) return Array.from(matched.values());
-			}
-		}
-	}
-	return Array.from(matched.values());
+	return searchExactUnicodeEmojis(query, store.s.additionalUnicodeEmojiIndexes, max).map(match => ({
+		...match,
+		url: char2path(match.emoji),
+	}));
 }
 
 export default {
