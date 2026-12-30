@@ -3,41 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createWebAudioBufferCache } from '@@/js/sound-buffer-cache.js';
 import type { SoundStore } from '@/preferences/def.js';
 import { prefer } from '@/preferences.js';
 import { PREF_DEF } from '@/preferences/def.js';
 import { getInitialPrefValue } from '@/preferences/manager.js';
 
-const MAX_AUDIO_CACHE_BYTES = 8 * 1024 * 1024;
-const MAX_SINGLE_CACHED_AUDIO_BYTES = 2 * 1024 * 1024;
-
-let ctx: AudioContext;
-const cache = new Map<string, { buffer: AudioBuffer; bytes: number }>();
-let cachedAudioBytes = 0;
+const audioCache = createWebAudioBufferCache();
 let canPlay = true;
-
-function estimateAudioBufferBytes(buffer: AudioBuffer): number {
-	return Math.max(1, buffer.length * buffer.numberOfChannels * 4);
-}
-
-function storeCachedAudio(url: string, buffer: AudioBuffer): void {
-	const bytes = estimateAudioBufferBytes(buffer);
-	if (bytes > MAX_SINGLE_CACHED_AUDIO_BYTES) return;
-	const existing = cache.get(url);
-	if (existing) {
-		cache.delete(url);
-		cachedAudioBytes = Math.max(0, cachedAudioBytes - existing.bytes);
-	}
-	while (cache.size > 0 && cachedAudioBytes + bytes > MAX_AUDIO_CACHE_BYTES) {
-		const oldestKey = cache.keys().next().value;
-		if (oldestKey === undefined) break;
-		const oldest = cache.get(oldestKey)!;
-		cache.delete(oldestKey);
-		cachedAudioBytes = Math.max(0, cachedAudioBytes - oldest.bytes);
-	}
-	cache.set(url, { buffer, bytes });
-	cachedAudioBytes += bytes;
-}
 
 export const soundsTypes = [
 	null,
@@ -109,40 +82,8 @@ export type SoundType = typeof soundsTypes[number];
 
 export type OperationType = typeof operationTypes[number];
 
-export async function loadAudio(url: string, options?: { useCache?: boolean; }) {
-	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-	if (ctx == null) {
-		ctx = new AudioContext();
-
-		window.addEventListener('beforeunload', () => {
-			ctx.close();
-		});
-	}
-	if (options?.useCache ?? true) {
-		const hit = cache.get(url);
-		if (hit) {
-			cache.delete(url);
-			cache.set(url, hit);
-			return hit.buffer;
-		}
-	}
-
-	let response: Response;
-
-	try {
-		response = await window.fetch(url);
-	} catch (_) {
-		return;
-	}
-
-	const arrayBuffer = await response.arrayBuffer();
-	const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-
-	if (options?.useCache ?? true) {
-		storeCachedAudio(url, audioBuffer);
-	}
-
-	return audioBuffer;
+export async function loadAudio(url: string, options?: { useCache?: boolean; }): Promise<AudioBuffer | undefined> {
+	return await audioCache.loadAudio(url, options);
 }
 
 export function playMisskeySfx(operationType: OperationType) {
@@ -213,22 +154,7 @@ export function createSourceNode(buffer: AudioBuffer, opts: {
 		panNode: StereoPannerNode;
 		gainNode: GainNode;
 	} {
-	const panNode = ctx.createStereoPanner();
-	panNode.pan.value = opts.pan ?? 0;
-
-	const gainNode = ctx.createGain();
-
-	gainNode.gain.value = opts.volume ?? 1;
-
-	const soundSource = ctx.createBufferSource();
-	soundSource.buffer = buffer;
-	soundSource.playbackRate.value = opts.playbackRate ?? 1;
-	soundSource
-		.connect(panNode)
-		.connect(gainNode)
-		.connect(ctx.destination);
-
-	return { soundSource, panNode, gainNode };
+	return audioCache.createSourceNode(buffer, opts);
 }
 
 export async function getSoundDuration(file: string): Promise<number> {
