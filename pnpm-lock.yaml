@@ -813,9 +813,6 @@ importers:
       '@syuilo/aiscript-0-19-0':
         specifier: npm:@syuilo/aiscript@^0.19.0
         version: '@syuilo/aiscript@0.19.0'
-      '@vitejs/plugin-vue':
-        specifier: 6.1.1
-        version: 6.1.1(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.16))(vue@3.5.47(typescript@6.0.3))
       aiscript-vscode:
         specifier: github:aiscript-dev/aiscript-vscode#v0.1.16
         version: https://codeload.github.com/aiscript-dev/aiscript-vscode/tar.gz/1dc7f60cda78d030dadfc518a33c472202b2ef67
@@ -825,18 +822,12 @@ importers:
       autosize:
         specifier: ^6.0.1
         version: 6.0.1
-      buraha:
-        specifier: 0.0.1
-        version: 0.0.1
       canvas-confetti:
         specifier: 1.9.4
         version: 1.9.4
       chart.js:
         specifier: 4.6.3
         version: 4.6.3
-      chartjs-adapter-date-fns:
-        specifier: 3.0.0
-        version: 3.0.0(chart.js@4.6.3)(date-fns@4.4.0)
       chartjs-chart-matrix:
         specifier: 3.1.0
         version: 3.1.0(chart.js@4.6.3)
@@ -852,9 +843,6 @@ importers:
       cropperjs:
         specifier: 2.3.1
         version: 2.3.1
-      date-fns:
-        specifier: 4.4.0
-        version: 4.4.0
       etiket:
         specifier: 1.1.0
         version: 1.1.0
@@ -909,9 +897,6 @@ importers:
       qr-scanner:
         specifier: 1.4.2
         version: 1.4.2
-      sanitize-html:
-        specifier: 2.19.0
-        version: 2.19.0
       seedrandom:
         specifier: 3.0.5
         version: 3.0.5
@@ -1027,9 +1012,6 @@ importers:
       '@types/punycode.js':
         specifier: npm:@types/punycode@2.1.4
         version: '@types/punycode@2.1.4'
-      '@types/sanitize-html':
-        specifier: 2.16.2
-        version: 2.16.2
       '@types/seedrandom':
         specifier: 3.0.8
         version: 3.0.8
@@ -1048,6 +1030,9 @@ importers:
       '@typescript-eslint/parser':
         specifier: 8.76.0
         version: 8.76.0(eslint@9.39.5(supports-color@5.5.0))(supports-color@5.5.0)(tsrs@7.1.0-rc.1)(typescript@6.0.3)(typescript@7.0.2)
+      '@vitejs/plugin-vue':
+        specifier: 6.1.1
+        version: 6.1.1(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.16))(vue@3.5.47(typescript@6.0.3))
       '@vitest/browser-playwright':
         specifier: 5.1.2
         version: 5.1.2(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(bufferutil@4.2.0)(msw@3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.16)))(playwright@1.66.0)(utf-8-validate@6.1.0)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.16))(vitest@5.1.2)
@@ -1190,9 +1175,6 @@ importers:
 
   packages/frontend-embed:
     dependencies:
-      buraha:
-        specifier: 0.0.1
-        version: 0.0.1
       frontend-shared:
         specifier: workspace:*
         version: link:../frontend-shared
@@ -1326,9 +1308,6 @@ importers:
       punycode.js:
         specifier: 2.3.1
         version: 2.3.1
-      shiki:
-        specifier: 4.6.1
-        version: 4.6.1
       three:
         specifier: 0.187.0
         version: 0.187.0
@@ -4968,9 +4947,6 @@ packages:
     resolution: {integrity: sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA==}
     engines: {node: '>=18'}
 
-  buraha@0.0.1:
-    resolution: {integrity: sha512-G563A0mTbzknm2jDaNxfZuNKIdeArs8T+XQN6t+KbmgnOoevXSXhKDkyf8Md/36Jrx99ikwbCag37VGe3myExQ==}
-
   byte-counter@0.1.0:
     resolution: {integrity: sha512-jheRLVMeUKrDBjVw2O5+k4EvR4t9wtxHL+bo/LxfkxsVeuGMy3a5SEGgXdAFA4FSzTrU8rQXQIrsZ3oBq5a0pQ==}
     engines: {node: '>=20'}
@@ -5062,12 +5038,6 @@ packages:
   chart.js@4.6.3:
     resolution: {integrity: sha512-KbF9XJ3USE/eqhh5yNJh5fNIu/yDtVabYaNk2SueG86wpmN4XPAp+EAiOsTMQWdvnhUEDfvqd3RJuM37cWEKXg==}
     engines: {pnpm: '>=12'}
-
-  chartjs-adapter-date-fns@3.0.0:
-    resolution: {integrity: sha512-Rs3iEB3Q5pJ973J93OBTpnP7qoGwvq3nUnoMdtxO+9aoJof7UFcRbWcIDteXuYd1fgAvct/32T9qaLyLuZVwCg==}
-    peerDependencies:
-      chart.js: '>=2.8.0'
-      date-fns: '>=2.0.0'
 
   chartjs-chart-matrix@3.1.0:
     resolution: {integrity: sha512-pdo8DnhFXOisjbLDgfkzZH1w0xmjGqiaAMgkQSHCEMzxQENsXTgkXImIyweDiO7SqlE5PuzjhklyBCiorQhRmw==}
@@ -5228,9 +5198,6 @@ packages:
   data-view-byte-offset@1.0.1:
     resolution: {integrity: sha512-BS8PfmtDGnrgYdOonGZQdLZslWIeCGFP9tpan0hi1Co2Zr2NKADsvGYA8XxuG/4UWgJ6Cjtv+YJnB6MM69QGlQ==}
     engines: {node: '>= 0.4'}
-
-  date-fns@4.4.0:
-    resolution: {integrity: sha512-+1UMbeh68lH1SegH83CGWwpb6OHHbpSgr3+s5Eww5M4CAgswBpoWS0AjTOfEJ33HiYKz1hdj/KTFprzXHmq/6w==}
 
   dayjs@1.11.23:
     resolution: {integrity: sha512-QDTCU0M0MxR3hQfnlDJfwekQiaanm1ubOD231u73WBckQ/fsamwRLiE2GBz6D3a/xF1NgfiDLJjXBa1hYOYTtQ==}
@@ -12261,8 +12228,6 @@ snapshots:
     dependencies:
       run-applescript: 7.1.0
 
-  buraha@0.0.1: {}
-
   byte-counter@0.1.0: {}
 
   cacheable-lookup@7.0.0: {}
@@ -12349,11 +12314,6 @@ snapshots:
   chart.js@4.6.3:
     dependencies:
       '@kurkle/color': 0.6.6
-
-  chartjs-adapter-date-fns@3.0.0(chart.js@4.6.3)(date-fns@4.4.0):
-    dependencies:
-      chart.js: 4.6.3
-      date-fns: 4.4.0
 
   chartjs-chart-matrix@3.1.0(chart.js@4.6.3):
     dependencies:
@@ -12482,8 +12442,6 @@ snapshots:
       call-bound: 1.0.4
       es-errors: 1.3.0
       is-data-view: 1.0.3
-
-  date-fns@4.4.0: {}
 
   dayjs@1.11.23: {}
 

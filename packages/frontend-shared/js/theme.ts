@@ -5,7 +5,15 @@
 
 import tinycolor from 'tinycolor2';
 import lightTheme from '@@/themes/_light.json5';
-import type { BundledTheme } from 'shiki/themes';
+
+type AlphaNumericChar =
+	| 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' | 'k' | 'l' | 'm'
+	| 'n' | 'o' | 'p' | 'q' | 'r' | 's' | 't' | 'u' | 'v' | 'w' | 'x' | 'y' | 'z'
+	| 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M'
+	| 'N' | 'O' | 'P' | 'Q' | 'R' | 'S' | 'T' | 'U' | 'V' | 'W' | 'X' | 'Y' | 'Z'
+	| '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
+
+export type CodeHighlighterThemeName = `${AlphaNumericChar}${string}`;
 
 export type Theme = {
 	id: string;
@@ -16,7 +24,7 @@ export type Theme = {
 	kind?: 'dark' | 'light';
 	props: Record<string, string>;
 	codeHighlighter?: {
-		base: BundledTheme;
+		base: CodeHighlighterThemeName;
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		overrides?: Record<string, any>;
 	} | {
@@ -61,7 +69,7 @@ export const getBuiltinThemes = () => Promise.all(
 );
 
 function getThemeReferenceColor(
-	theme: Theme,
+	theme: Pick<Theme, 'id' | 'props'>,
 	key: string,
 	stack: string[],
 	depth: number,
@@ -91,7 +99,7 @@ function getThemeReferenceColor(
 }
 
 function getColor(
-	theme: Theme,
+	theme: Pick<Theme, 'id' | 'props'>,
 	val: string,
 	stack: string[],
 	depth: number,
@@ -126,7 +134,7 @@ function getColor(
 	return tinycolor(val);
 }
 
-function getThemeCacheKey(theme: Theme): string {
+function getThemeCacheKey(theme: Pick<Theme, 'id' | 'props'>): string {
 	const keys = Object.keys(theme.props);
 	keys.sort();
 	let key = theme.id;
@@ -137,7 +145,7 @@ function getThemeCacheKey(theme: Theme): string {
 	return key;
 }
 
-export function compile(theme: Theme): CompiledTheme {
+export function compile(theme: Pick<Theme, 'id' | 'props'>): CompiledTheme {
 	const cacheKey = getThemeCacheKey(theme);
 	const cached = compiledThemeCache.get(cacheKey);
 	if (cached) {

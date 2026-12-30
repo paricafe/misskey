@@ -26,7 +26,7 @@ import zoomPlugin from 'chartjs-plugin-zoom';
 import { MatrixController, MatrixElement } from 'chartjs-chart-matrix';
 import { themeManager } from '@/theme.js';
 import { store } from '@/store.js';
-import 'chartjs-adapter-date-fns';
+import '@/utility/chart-date-adapter.js';
 
 export function initChart() {
 	Chart.register(
