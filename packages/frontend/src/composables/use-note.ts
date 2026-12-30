@@ -12,7 +12,7 @@ import { host } from '@@/js/config.js';
 import { parseMfmCached } from '@@/js/mfm-renderer.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
-import { checkNoteWordMute } from '@/utility/check-word-mute.js';
+import { checkNoteWordMute, testNoteWordMute } from '@/utility/check-word-mute.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import * as sound from '@/utility/sound.js';
 import * as os from '@/os.js';
@@ -296,7 +296,7 @@ export function useNote(
 
 	const sensitiveMute = computed(() => checkBuiltinSoftMute(appearNote, inTimeline && !tl_withSensitive.value));
 	const computeSoftMute = () => ($i ? checkNoteWordMute(appearNote, $i, $i.mutedWords) || sensitiveMute.value : false);
-	const computeHardMute = () => (props.withHardMute && $i ? checkNoteWordMute(appearNote, $i, $i.hardMutedWords) : false);
+	const computeHardMute = () => (props.withHardMute && $i ? testNoteWordMute(appearNote, $i, $i.hardMutedWords) : false);
 	const muted = ref(savedState && !syncedEditedFromProps && savedState.sensitiveMute === sensitiveMute.value ? savedState.muted : computeSoftMute());
 	watch(muted, () => {
 		if (!syncingContentGuards) dirtyView = true;

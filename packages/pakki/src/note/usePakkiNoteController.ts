@@ -56,6 +56,7 @@ import {
 	PAKKI_DEFAULT_REACTION,
 	applyPakkiThreadLineDomStyle,
 	checkPakkiNoteWordMute,
+	testPakkiNoteWordMute,
 	checkPakkiSensitiveSoftMute,
 	focusNextPakkiNote,
 	focusPrevPakkiNote,
@@ -265,7 +266,7 @@ export function usePakkiNoteController({
 	}, [baseAppearNote, me, noteCtx?.inTimeline, noteCtx?.mutedWords, noteCtx?.timelineWithSensitive]);
 
 	const hardMuted = useMemo(() => (
-		withHardMute && me ? Boolean(checkPakkiNoteWordMute(appearNote, me, noteCtx?.hardMutedWords)) : false
+		withHardMute && me ? testPakkiNoteWordMute(appearNote, me, noteCtx?.hardMutedWords) : false
 	), [appearNote, me, noteCtx?.hardMutedWords, withHardMute]);
 
 	const [muted, setMuted] = useState<Array<string | readonly string[]> | 'sensitiveMute' | false>(() => computeSoftMute(baseAppearNote));

@@ -16,7 +16,7 @@ import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { getPakkiNoteSummary } from '../../note/pakki-note-actions.js';
 import { PakkiReactionIcon } from '../../note/PakkiReactionIcon.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
-import { checkPakkiWordMute, usePakkiNoteContext } from '../../note/note-context.js';
+import { testPakkiWordMute, usePakkiNoteContext } from '../../note/note-context.js';
 import { cx, Fragment, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -302,7 +302,7 @@ export function PakkiNotificationItem({
 		const targetPath = notePage(linkNote);
 		const summaryText = getPakkiNoteSummary(summaryNote, {
 			isMuted: mutedWords && mutedWords.length > 0
-				? (n) => checkPakkiWordMute(n, selfUser, mutedWords) !== false
+				? (n) => testPakkiWordMute(n, selfUser, mutedWords)
 				: undefined,
 		});
 		return h('a', {

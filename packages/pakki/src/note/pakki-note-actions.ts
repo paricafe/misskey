@@ -11,7 +11,7 @@ import { getPakkiNote, ingestPakkiNotes } from '../core/entity-store.js';
 import { formatPakkiNumber } from '../core/locale-format.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { LruCache } from '../runtime/caches.js';
-import { checkPakkiWordMute } from './note-context.js';
+import { matchNoteWordMute, testNoteWordMute } from '@@/js/word-mute.js';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 export const PAKKI_DEFAULT_REACTION = '❤️';
@@ -95,26 +95,20 @@ export function getPakkiNoteSummary(
 	return summary.trim();
 }
 
+export function testPakkiNoteWordMute(
+	noteToCheck: Misskey.entities.Note,
+	user: Pick<Misskey.entities.UserLite, 'id'> | null | undefined,
+	mutedWords: ReadonlyArray<string | readonly string[]> | null | undefined,
+): boolean {
+	return Boolean(user && testNoteWordMute(noteToCheck, user, mutedWords));
+}
+
 export function checkPakkiNoteWordMute(
 	noteToCheck: Misskey.entities.Note,
 	user: Pick<Misskey.entities.UserLite, 'id'> | null | undefined,
 	mutedWords: ReadonlyArray<string | readonly string[]> | null | undefined,
 ): Array<string | readonly string[]> | false {
-	if (user && mutedWords && mutedWords.length > 0) {
-		const result = checkPakkiWordMute(noteToCheck, user, mutedWords);
-		if (Array.isArray(result)) return result;
-
-		if (noteToCheck.reply) {
-			const replyResult = checkPakkiWordMute(noteToCheck.reply, user, mutedWords);
-			if (Array.isArray(replyResult)) return replyResult;
-		}
-
-		if (noteToCheck.renote) {
-			const renoteResult = checkPakkiWordMute(noteToCheck.renote, user, mutedWords);
-			if (Array.isArray(renoteResult)) return renoteResult;
-		}
-	}
-	return false;
+	return user ? matchNoteWordMute(noteToCheck, user, mutedWords) : false;
 }
 
 export function checkPakkiSensitiveSoftMute(

@@ -187,7 +187,7 @@ import { userPage } from '@@/js/user.js';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { ensureSignin } from '@/i.js';
-import { checkWordMute } from '@/utility/check-word-mute.js';
+import { testWordMute } from '@/utility/check-word-mute.js';
 
 const $i = ensureSignin();
 
@@ -220,7 +220,7 @@ const exportEntityName = {
 // NOTE: ハードワードミュートに該当する場合はバックエンド側で通知が作成されない
 function noteSummary(note: Misskey.entities.Note | null | undefined): string {
 	return getNoteSummary(note, {
-		isMuted: (n) => checkWordMute(n, $i, $i.mutedWords) !== false,
+		isMuted: (n) => testWordMute(n, $i, $i.mutedWords),
 	});
 }
 

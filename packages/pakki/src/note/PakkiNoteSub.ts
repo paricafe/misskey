@@ -18,7 +18,7 @@ import { renderPakkiCwBody } from './PakkiNoteDisclosure.js';
 import { PakkiNoteHeader } from './PakkiNoteHeader.js';
 import { PakkiSubNoteContent } from './PakkiSubNoteContent.js';
 import { PakkiUserName } from './PakkiUserName.js';
-import { checkPakkiWordMute, usePakkiNoteContext } from './note-context.js';
+import { testPakkiWordMute, usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-note-sub.module.scss';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
@@ -77,7 +77,7 @@ export function PakkiNoteSub({
 		const me = noteCtx?.currentUser;
 		const words = noteCtx?.mutedWords;
 		if (!note || !me || !words || words.length === 0) return false;
-		return Boolean(checkPakkiWordMute(note, me, words));
+		return testPakkiWordMute(note, me, words);
 	});
 	const [showContent, setShowContent] = useState(false);
 	const [replies, setReplies] = useState<Misskey.entities.Note[]>(() => initialReplies ?? []);
@@ -87,7 +87,7 @@ export function PakkiNoteSub({
 	useEffect(() => {
 		const me = noteCtx?.currentUser;
 		const words = noteCtx?.mutedWords;
-		setMuted(Boolean(note && me && words && words.length > 0 && checkPakkiWordMute(note, me, words)));
+		setMuted(Boolean(note && me && words && words.length > 0 && testPakkiWordMute(note, me, words)));
 	}, [note, noteCtx?.currentUser, noteCtx?.mutedWords]);
 
 	useEffect(() => {

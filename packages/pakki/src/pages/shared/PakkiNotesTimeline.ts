@@ -12,7 +12,7 @@ import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
 import { PakkiThreadCard } from '../../note/PakkiThreadCard.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
-import { checkPakkiNoteWordMute, invalidatePakkiThreadConversationNote } from '../../note/pakki-note-actions.js';
+import { invalidatePakkiThreadConversationNote, testPakkiNoteWordMute } from '../../note/pakki-note-actions.js';
 import { Fragment, cx, h } from '../../shell/h.js';
 import { buildTimelineThreadEntries } from '../../timeline/timeline-thread.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -123,7 +123,7 @@ export function PakkiNotesTimeline({
 		const visibleItems = me && hardWords && hardWords.length > 0
 			? paginator.items.filter((note) => {
 				const appear = Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
-				return !checkPakkiNoteWordMute(appear, me, hardWords);
+				return !testPakkiNoteWordMute(appear, me, hardWords);
 			})
 			: paginator.items;
 		const computed = shouldGroupThreads

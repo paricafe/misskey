@@ -21,6 +21,7 @@ import { PakkiMfmProvider } from '../src/mfm/index.js';
 import {
 	buildPakkiMorphFrame,
 	checkPakkiNoteWordMute,
+	testPakkiNoteWordMute,
 	checkPakkiSensitiveSoftMute,
 	clearPakkiThreadConversationCache,
 	clearPakkiUrlPreviewCacheForTest,
@@ -268,6 +269,26 @@ describe('Batch 1.5 pure logic & helpers', () => {
 			mutedMe,
 			[['spoiler']],
 		)).toBe(false);
+		expect(checkPakkiNoteWordMute(
+			makeNote({ id: 'n-null-user', userId: 'other', text: 'spoiler' }),
+			null,
+			[['spoiler']],
+		)).toBe(false);
+		expect(testPakkiNoteWordMute(
+			makeNote({ id: 'n-null-user', userId: 'other', text: 'spoiler' }),
+			null,
+			[['spoiler']],
+		)).toBe(false);
+		expect(testPakkiNoteWordMute(
+			makeNote({
+				id: 'n-reply-mute',
+				userId: 'other',
+				text: 'ok',
+				reply: makeNote({ id: 'r1', userId: 'other', text: 'contains spoiler word' }),
+			}),
+			mutedMe,
+			[['spoiler']],
+		)).toBe(true);
 		expect(checkPakkiSensitiveSoftMute(
 			makeNote({
 				files: [{ id: 'f1', isSensitive: true } as unknown as Misskey.entities.DriveFile],

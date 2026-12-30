@@ -66,7 +66,7 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { userPage } from '@@/js/user.js';
-import { checkWordMute } from '@/utility/check-word-mute.js';
+import { testWordMute } from '@/utility/check-word-mute.js';
 
 const props = withDefaults(defineProps<{
 	note: Misskey.entities.Note | null;
@@ -81,7 +81,7 @@ const props = withDefaults(defineProps<{
 });
 
 const liveNote = shallowRef<Misskey.entities.Note | null>(props.note ? mergeLiveNoteCapture(props.note) : null);
-const muted = ref(liveNote.value && $i ? checkWordMute(liveNote.value, $i, $i.mutedWords) : false);
+const muted = ref(liveNote.value && $i ? testWordMute(liveNote.value, $i, $i.mutedWords) : false);
 
 const showContent = ref(false);
 const replies = ref<Misskey.entities.Note[]>(props.initialReplies ? [...props.initialReplies] : []);
@@ -104,7 +104,7 @@ function bindNoteUpdated(target: Misskey.entities.Note | null) {
 	detachNoteUpdated = null;
 	const hydrated = target ? mergeLiveNoteCapture(target) : null;
 	liveNote.value = hydrated;
-	muted.value = hydrated && $i ? checkWordMute(hydrated, $i, $i.mutedWords) : false;
+	muted.value = hydrated && $i ? testWordMute(hydrated, $i, $i.mutedWords) : false;
 	if (!hydrated) return;
 	const id = hydrated.id;
 	const onUpdated = (ctx: {
@@ -136,7 +136,7 @@ function bindNoteUpdated(target: Misskey.entities.Note | null) {
 			...(ctx.poll != null ? { poll: mergeEditedNotePoll(liveNote.value.poll, ctx.poll, ctx.pollVotesReset) } : {}),
 		};
 		liveNote.value = next;
-		muted.value = $i ? checkWordMute(next, $i, $i.mutedWords) : false;
+		muted.value = $i ? testWordMute(next, $i, $i.mutedWords) : false;
 	};
 	noteEvents.on(`updated:${id}`, onUpdated);
 	detachNoteUpdated = () => noteEvents.off(`updated:${id}`, onUpdated);

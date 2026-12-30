@@ -46,7 +46,7 @@ import MkVirtualList from '@/components/MkVirtualList.vue';
 import { DI } from '@/di.js';
 import { $i } from '@/i.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
-import { checkNoteWordMute } from '@/utility/check-word-mute.js';
+import { testNoteWordMute } from '@/utility/check-word-mute.js';
 import MkPagination from '@/components/MkPagination.vue';
 import { i18n } from '@/i18n.js';
 import { useGlobalEvent } from '@/events.js';
@@ -71,7 +71,7 @@ const virtualItems = computed(() => {
 	}
 	return raw.filter((note) => {
 		const target = Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
-		return !checkNoteWordMute(target, account, account.hardMutedWords);
+		return !testNoteWordMute(target, account, account.hardMutedWords);
 	});
 });
 const rowSeparators = computed(() => {

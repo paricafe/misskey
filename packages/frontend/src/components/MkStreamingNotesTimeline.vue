@@ -105,7 +105,7 @@ import { i18n } from '@/i18n.js';
 import { DI } from '@/di.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { applyNoteStreamEditPatch, revalidateUnsubscribedNotes } from '@/composables/use-note-capture.js';
-import { checkNoteWordMute } from '@/utility/check-word-mute.js';
+import { testNoteWordMute } from '@/utility/check-word-mute.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
 import { Paginator } from '@/utility/paginator.js';
@@ -262,7 +262,7 @@ if (displayedItems != null) {
 function isHardMutedTimelineNote(note: Misskey.entities.Note): boolean {
 	if (!$i || ($i.hardMutedWords?.length ?? 0) === 0) return false;
 	const target = Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
-	return Boolean(checkNoteWordMute(target, $i, $i.hardMutedWords));
+	return testNoteWordMute(target, $i, $i.hardMutedWords);
 }
 
 const backingItemCount = computed(() => (displayedItems != null ? displayedItems.value.length : paginator.items.value.length));

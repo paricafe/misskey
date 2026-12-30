@@ -15,6 +15,7 @@ import {
 } from 'react';
 import * as mfm from 'mfm-js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
+import { matchWordMute, testWordMute } from '@@/js/word-mute.js';
 import { hostname as configHostname, prefersReducedMotion } from '@@/js/config.js';
 import { FILE_TYPE_BROWSERSAFE } from '@@/js/const.js';
 import { getScrollContainer } from '@@/js/scroll.js';
@@ -264,34 +265,12 @@ export function shouldCollapsePakkiNote(note: Misskey.entities.Note, urls: strin
 	return shouldCollapsed(note, urls);
 }
 
-const wordMuteRegexCache = new Map<string, RegExp | null>();
-const wordMuteKeywordsCache = new WeakMap<readonly string[], string[]>();
-
-function getCompiledMuteRegex(filter: string): RegExp | null {
-	let regex = wordMuteRegexCache.get(filter);
-	if (regex === undefined) {
-		const parts = filter.match(/^\/(.+)\/(.*)$/);
-		if (parts == null) {
-			regex = null;
-		} else {
-			try {
-				regex = new RegExp(parts[1]!, parts[2]);
-			} catch {
-				regex = null;
-			}
-		}
-		wordMuteRegexCache.set(filter, regex);
-	}
-	return regex;
-}
-
-function getCleanedMuteKeywords(filter: readonly string[]): string[] {
-	let keywords = wordMuteKeywordsCache.get(filter);
-	if (keywords === undefined) {
-		keywords = filter.filter((keyword) => keyword !== '');
-		wordMuteKeywordsCache.set(filter, keywords);
-	}
-	return keywords;
+export function testPakkiWordMute(
+	note: Pick<Misskey.entities.Note, 'userId' | 'cw' | 'text'>,
+	me: { id?: string | null } | null | undefined,
+	mutedWords: ReadonlyArray<string | readonly string[]>,
+): boolean {
+	return testWordMute(note, me, mutedWords);
 }
 
 export function checkPakkiWordMute(
@@ -299,25 +278,7 @@ export function checkPakkiWordMute(
 	me: { id?: string | null } | null | undefined,
 	mutedWords: ReadonlyArray<string | readonly string[]>,
 ): Array<string | readonly string[]> | false {
-	if (me?.id != null && note.userId === me.id) return false;
-	if (mutedWords.length === 0) return false;
-
-	const text = `${note.cw ?? ''}\n${note.text ?? ''}`.trim();
-	if (text !== '') {
-		const matched = mutedWords.filter((filter) => {
-			if (Array.isArray(filter)) {
-				const keywords = getCleanedMuteKeywords(filter);
-				if (keywords.length === 0) return false;
-				return keywords.every((keyword) => text.includes(keyword));
-			}
-			const regex = getCompiledMuteRegex(filter as string);
-			if (regex == null) return false;
-			regex.lastIndex = 0;
-			return regex.test(text);
-		});
-		if (matched.length > 0) return matched;
-	}
-	return false;
+	return matchWordMute(note, me, mutedWords);
 }
 
 export function transformPakkiPlayerUrl(

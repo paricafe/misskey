@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	checkPakkiWordMute,
+	testPakkiWordMute,
 	decodeBlurhashPixels,
 	extractPakkiPreviewUrls,
 	formatPakkiBytes,
@@ -115,6 +116,11 @@ describe('Batch 1.4 note sub-blocks pure logic', () => {
 		expect(checkPakkiWordMute(otherNote, me, [['missing', 'Spoiler']])).toBe(false);
 		expect(checkPakkiWordMute(otherNote, me, ['/spoiler\\s+token/i'])).toEqual(['/spoiler\\s+token/i']);
 		expect(checkPakkiWordMute(otherNote, me, ['[broken-not-regex'])).toBe(false);
+		expect(testPakkiWordMute(selfNote, me, [['Spoiler']])).toBe(false);
+		expect(testPakkiWordMute(otherNote, me, [['warning', 'Spoiler']])).toBe(true);
+		expect(testPakkiWordMute(otherNote, me, ['/spoiler\\s+token/gi'])).toBe(true);
+		expect(testPakkiWordMute(otherNote, me, ['/spoiler\\s+token/gi'])).toBe(true);
+		expect(checkPakkiWordMute(otherNote, null, [['Spoiler']])).toEqual([['Spoiler']]);
 	});
 
 	it('transforms YouTube & Twitch player URLs and rejects unsafe protocols', () => {
