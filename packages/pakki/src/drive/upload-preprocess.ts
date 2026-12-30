@@ -9,8 +9,10 @@ import {
 	hasImagePrivacyMetadata,
 	isImageBlobAnimated,
 	isWebpEncodeSupported,
+	readImageFrameExif,
 	resetWebpEncodeSupportForTest,
 	resizeAndCompressImageBlob,
+	resizeAndCompressImageSource,
 } from '@@/js/image-upload-preprocess.js';
 import type { ImageCompressionBounds } from '@@/js/image-upload-preprocess.js';
 import { retryDynamicImport } from '@@/js/network.js';
@@ -47,8 +49,10 @@ export {
 	hasImagePrivacyMetadata as hasPakkiImagePrivacyMetadata,
 	isImageBlobAnimated as isPakkiImageBlobAnimated,
 	isWebpEncodeSupported as isPakkiWebpEncodeSupported,
+	readImageFrameExif as readPakkiImageFrameExif,
 	resetWebpEncodeSupportForTest as resetPakkiWebpEncodeSupportForTest,
 	resizeAndCompressImageBlob as resizeAndCompressPakkiImageBlob,
+	resizeAndCompressImageSource as resizeAndCompressPakkiImageSource,
 };
 
 export type PakkiPreprocessFileResult = {
@@ -213,106 +217,131 @@ async function preprocessImageItem(
 	}
 
 	signal.throwIfAborted();
-	let workingBlob: Blob = item.file;
-	let modifiedByOverlay = false;
-
-	if (needsWatermark && watermarkLayers != null) {
-		// Lazy-load overlay canvas renderers so cold-boot bundle stays slim.
-		const { renderWatermarkToCanvas } = await retryDynamicImport(() => import('../overlays/pakki-media-renderers.js'));
-		signal.throwIfAborted();
-		const wmBitmap = await globalThis.createImageBitmap(workingBlob);
-		let wmBitmapClosed = false;
-		const closeWmBitmap = () => {
-			if (!wmBitmapClosed) {
-				wmBitmapClosed = true;
-				wmBitmap.close();
-			}
-		};
-		const canvas = window.document.createElement('canvas');
-		try {
-			await renderWatermarkToCanvas({
-				canvas,
-				renderWidth: wmBitmap.width,
-				renderHeight: wmBitmap.height,
-				image: wmBitmap,
-				layers: watermarkLayers,
-				context: options.renderContext,
-			});
-			closeWmBitmap();
+	let activeOverlayCanvas: HTMLCanvasElement | null = null;
+	try {
+		if (needsWatermark && watermarkLayers != null) {
+			const { renderWatermarkToCanvas } = await retryDynamicImport(() => import('../overlays/pakki-media-renderers.js'));
 			signal.throwIfAborted();
-			workingBlob = await canvasToBlob(canvas, 'image/png');
-			modifiedByOverlay = true;
-		} finally {
-			closeWmBitmap();
-			releaseCanvas(canvas);
-		}
-	}
-
-	signal.throwIfAborted();
-	if (needsFrame && frameParams != null) {
-		// Lazy-load overlay canvas renderers and EXIF parser only when an image frame is active.
-		const [{ renderImageFrameToCanvas }, exifMod] = await Promise.all([
-			retryDynamicImport(() => import('../overlays/pakki-media-renderers.js')),
-			retryDynamicImport(() => import('exifreader')).catch(() => null),
-		]);
-		signal.throwIfAborted();
-		let exif: Record<string, { description?: string } | undefined> | null = null;
-		if (exifMod) {
+			const wmBitmap = await globalThis.createImageBitmap(item.file);
+			let wmBitmapClosed = false;
+			const closeWmBitmap = () => {
+				if (!wmBitmapClosed) {
+					wmBitmapClosed = true;
+					wmBitmap.close();
+				}
+			};
+			const canvas = window.document.createElement('canvas');
+			activeOverlayCanvas = canvas;
 			try {
-				const parsed = await exifMod.default.load(await item.file.arrayBuffer());
-				exif = parsed as unknown as Record<string, { description?: string } | undefined>;
-			} catch {
-				exif = null;
+				await renderWatermarkToCanvas({
+					canvas,
+					renderWidth: wmBitmap.width,
+					renderHeight: wmBitmap.height,
+					image: wmBitmap,
+					layers: watermarkLayers,
+					context: options.renderContext,
+				});
+				closeWmBitmap();
+				signal.throwIfAborted();
+			} finally {
+				closeWmBitmap();
 			}
 		}
+
 		signal.throwIfAborted();
-		const frameBitmap = await globalThis.createImageBitmap(workingBlob);
-		let frameBitmapClosed = false;
-		const closeFrameBitmap = () => {
-			if (!frameBitmapClosed) {
-				frameBitmapClosed = true;
-				frameBitmap.close();
-			}
-		};
-		const canvas = window.document.createElement('canvas');
-		try {
-			await renderImageFrameToCanvas({
-				canvas,
-				image: frameBitmap,
-				params: frameParams,
-				caption: item.caption ?? null,
-				filename: item.name,
-				exif,
-				renderAsPreview: false,
-				context: options.renderContext,
-			});
-			closeFrameBitmap();
+		if (needsFrame && frameParams != null) {
+			const [{ renderImageFrameToCanvas }, parsedExif] = await Promise.all([
+				retryDynamicImport(() => import('../overlays/pakki-media-renderers.js')),
+				readImageFrameExif(item.file),
+			]);
 			signal.throwIfAborted();
-			workingBlob = await canvasToBlob(canvas, 'image/png');
-			modifiedByOverlay = true;
-		} finally {
-			closeFrameBitmap();
-			releaseCanvas(canvas);
-		}
-	}
-
-	signal.throwIfAborted();
-	if (canCompress && compressionSettings != null && isPakkiImagePreprocessType(workingBlob.type)) {
-		const animated = modifiedByOverlay ? false : await isImageBlobAnimated(workingBlob);
-		signal.throwIfAborted();
-		if (!animated) {
-			const webpSupported = isWebpEncodeSupported();
-			const mimeType: 'image/webp' | 'image/jpeg' = webpSupported ? 'image/webp' : 'image/jpeg';
-			const quality = webpSupported ? 0.85 : 0.8;
+			const exif = parsedExif ?? {};
+			const frameSourceCanvas = activeOverlayCanvas;
+			let frameBitmap: ImageBitmap | null = null;
+			if (!frameSourceCanvas) {
+				frameBitmap = await globalThis.createImageBitmap(item.file);
+			}
+			let frameBitmapClosed = false;
+			const closeFrameBitmap = () => {
+				if (!frameBitmapClosed && frameBitmap) {
+					frameBitmapClosed = true;
+					frameBitmap.close();
+				}
+			};
+			const canvas = window.document.createElement('canvas');
 			try {
-				const compressed = await resizeAndCompressImageBlob(workingBlob, {
+				await renderImageFrameToCanvas({
+					canvas,
+					image: frameSourceCanvas ?? frameBitmap!,
+					params: frameParams,
+					caption: item.caption ?? null,
+					filename: item.name,
+					exif,
+					renderAsPreview: false,
+					context: options.renderContext,
+				});
+				closeFrameBitmap();
+				if (frameSourceCanvas) {
+					releaseCanvas(frameSourceCanvas);
+				}
+				activeOverlayCanvas = canvas;
+				signal.throwIfAborted();
+			} catch (err) {
+				releaseCanvas(canvas);
+				throw err;
+			} finally {
+				closeFrameBitmap();
+			}
+		}
+
+		signal.throwIfAborted();
+		if (activeOverlayCanvas != null) {
+			if (canCompress && compressionSettings != null) {
+				const webpSupported = isWebpEncodeSupported();
+				const mimeType: 'image/webp' | 'image/jpeg' = webpSupported ? 'image/webp' : 'image/jpeg';
+				const quality = webpSupported ? 0.85 : 0.8;
+				const compressed = await resizeAndCompressImageSource(activeOverlayCanvas, {
 					maxWidth: compressionSettings.maxWidth,
 					maxHeight: compressionSettings.maxHeight,
 					mimeType,
 					quality,
 					signal,
 				});
-				if (compressed.size < workingBlob.size || await hasImagePrivacyMetadata(workingBlob)) {
+				const outputMime: 'image/webp' | 'image/jpeg' = compressed.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+				return {
+					blob: compressed,
+					suffix: `.${MIME_EXTENSION_MAP[outputMime]}`,
+				};
+			}
+			const pngBlob = await canvasToBlob(activeOverlayCanvas, 'image/png');
+			return {
+				blob: pngBlob,
+				suffix: `.${MIME_EXTENSION_MAP['image/png']}`,
+			};
+		}
+	} finally {
+		if (activeOverlayCanvas != null) {
+			releaseCanvas(activeOverlayCanvas);
+		}
+	}
+
+	signal.throwIfAborted();
+	if (canCompress && compressionSettings != null && isPakkiImagePreprocessType(item.file.type)) {
+		const animated = await isImageBlobAnimated(item.file);
+		signal.throwIfAborted();
+		if (!animated) {
+			const webpSupported = isWebpEncodeSupported();
+			const mimeType: 'image/webp' | 'image/jpeg' = webpSupported ? 'image/webp' : 'image/jpeg';
+			const quality = webpSupported ? 0.85 : 0.8;
+			try {
+				const compressed = await resizeAndCompressImageBlob(item.file, {
+					maxWidth: compressionSettings.maxWidth,
+					maxHeight: compressionSettings.maxHeight,
+					mimeType,
+					quality,
+					signal,
+				});
+				if (compressed.size < item.file.size || await hasImagePrivacyMetadata(item.file)) {
 					const outputMime: 'image/webp' | 'image/jpeg' = compressed.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
 					return {
 						blob: compressed,
@@ -324,13 +353,6 @@ async function preprocessImageItem(
 				console.error('Failed to resize image', err);
 			}
 		}
-	}
-
-	if (modifiedByOverlay) {
-		return {
-			blob: workingBlob,
-			suffix: `.${MIME_EXTENSION_MAP['image/png']}`,
-		};
 	}
 
 	return null;

@@ -8,9 +8,12 @@ import { createApp } from 'vue';
 import {
 	getMediaPreprocessConcurrency,
 	hasImagePrivacyMetadata,
+	interpolateImageFrameText,
 	isImageBlobAnimated,
+	readImageFrameExif,
 	resetWebpEncodeSupportForTest,
 	resizeAndCompressImageBlob,
+	resizeAndCompressImageSource,
 } from '@@/js/image-upload-preprocess.js';
 import { useUploader } from '@/composables/use-uploader.js';
 import type { UploaderItem } from '@/composables/use-uploader.js';
@@ -593,5 +596,302 @@ describe('shared image upload preprocess primitives and Classic integration', ()
 		await vi.waitFor(() => expect(uploader.items.value[3].preprocessing).toBe(false));
 		expect(uploader.items.value[3].compressedSize).toBe(64);
 		expect(uploader.items.value[3].suffix).toBe('.webp');
+	});
+
+	function buildTiffExif(options: {
+		littleEndian: boolean;
+		model: string;
+		dateTime: string;
+		lensModel: string;
+		focal: [number, number];
+		focal35: number;
+		exposure: [number, number];
+		fNumber: [number, number];
+		iso: number;
+		lat: [[number, number], [number, number], [number, number]];
+		lon: [[number, number], [number, number], [number, number]];
+		signedRationals?: boolean;
+	}): Uint8Array {
+		const le = options.littleEndian;
+		const encoder = new TextEncoder();
+		const chunks: number[] = [];
+		const pushBytes = (arr: Uint8Array) => {
+			const start = chunks.length;
+			for (let i = 0; i < arr.length; i++) chunks.push(arr[i]!);
+			return start;
+		};
+		const alloc = (len: number) => {
+			const start = chunks.length;
+			for (let i = 0; i < len; i++) chunks.push(0);
+			return start;
+		};
+		const setU16 = (pos: number, val: number) => {
+			const buf = new ArrayBuffer(2);
+			new DataView(buf).setUint16(0, val, le);
+			const b = new Uint8Array(buf);
+			chunks[pos] = b[0]!;
+			chunks[pos + 1] = b[1]!;
+		};
+		const setU32 = (pos: number, val: number) => {
+			const buf = new ArrayBuffer(4);
+			new DataView(buf).setUint32(0, val, le);
+			const b = new Uint8Array(buf);
+			for (let i = 0; i < 4; i++) chunks[pos + i] = b[i]!;
+		};
+		const setRational = (pos: number, num: number, den: number) => {
+			const buf = new ArrayBuffer(8);
+			const v = new DataView(buf);
+			if (options.signedRationals) {
+				v.setInt32(0, num, le);
+				v.setInt32(4, den, le);
+			} else {
+				v.setUint32(0, num, le);
+				v.setUint32(4, den, le);
+			}
+			const b = new Uint8Array(buf);
+			for (let i = 0; i < 8; i++) chunks[pos + i] = b[i]!;
+		};
+		const pushAscii = (str: string) => {
+			const raw = encoder.encode(`${str}\0`);
+			return { offset: pushBytes(raw), count: raw.length };
+		};
+		const writeEntry = (pos: number, tag: number, type: number, count: number, valueOrOffset: number, inlineU16 = false) => {
+			setU16(pos, tag);
+			setU16(pos + 2, type);
+			setU32(pos + 4, count);
+			if (inlineU16) setU16(pos + 8, valueOrOffset);
+			else setU32(pos + 8, valueOrOffset);
+		};
+
+		alloc(8);
+		chunks[0] = le ? 0x49 : 0x4d;
+		chunks[1] = le ? 0x49 : 0x4d;
+		setU16(2, 0x002a);
+		setU32(4, 8);
+
+		const ifd0 = alloc(2 + 3 * 12 + 4);
+		const exifIfd = alloc(2 + 7 * 12 + 4);
+		const gpsIfd = alloc(2 + 2 * 12 + 4);
+		setU16(ifd0, 3);
+		setU16(exifIfd, 7);
+		setU16(gpsIfd, 2);
+
+		const modelRef = pushAscii(options.model);
+		const dateRef = pushAscii(options.dateTime);
+		const lensRef = pushAscii(options.lensModel);
+		const ratType = options.signedRationals ? 10 : 5;
+		const focalPos = alloc(8);
+		setRational(focalPos, options.focal[0], options.focal[1]);
+		const expPos = alloc(8);
+		setRational(expPos, options.exposure[0], options.exposure[1]);
+		const fNumPos = alloc(8);
+		setRational(fNumPos, options.fNumber[0], options.fNumber[1]);
+		const latPos = alloc(24);
+		for (let i = 0; i < 3; i++) setRational(latPos + i * 8, options.lat[i]![0], options.lat[i]![1]);
+		const lonPos = alloc(24);
+		for (let i = 0; i < 3; i++) setRational(lonPos + i * 8, options.lon[i]![0], options.lon[i]![1]);
+
+		writeEntry(ifd0 + 2, 0x0110, 2, modelRef.count, modelRef.offset);
+		writeEntry(ifd0 + 2 + 12, 0x8769, 4, 1, exifIfd);
+		writeEntry(ifd0 + 2 + 24, 0x8825, 4, 1, gpsIfd);
+
+		writeEntry(exifIfd + 2, 0x9003, 2, dateRef.count, dateRef.offset);
+		writeEntry(exifIfd + 2 + 12, 0xa434, 2, lensRef.count, lensRef.offset);
+		writeEntry(exifIfd + 2 + 24, 0x920a, ratType, 1, focalPos);
+		writeEntry(exifIfd + 2 + 36, 0xa405, 3, 1, options.focal35, true);
+		writeEntry(exifIfd + 2 + 48, 0x829a, ratType, 1, expPos);
+		writeEntry(exifIfd + 2 + 60, 0x829d, ratType, 1, fNumPos);
+		writeEntry(exifIfd + 2 + 72, 0x8827, 3, 1, options.iso, true);
+
+		writeEntry(gpsIfd + 2, 0x0002, ratType, 3, latPos);
+		writeEntry(gpsIfd + 2 + 12, 0x0004, ratType, 3, lonPos);
+
+		return new Uint8Array(chunks);
+	}
+
+	function buildJpegWithExif(tiff: Uint8Array, opts?: { includeXmpFirst?: boolean; scanTailBytes?: number }): Uint8Array {
+		const encoder = new TextEncoder();
+		const xmpHeader = encoder.encode('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>');
+		const xmpSegLen = 2 + xmpHeader.length;
+		const exifPrefix = encoder.encode('Exif\0\0');
+		const exifSegLen = 2 + exifPrefix.length + tiff.length;
+		const tail = opts?.scanTailBytes ?? 0;
+		const total = 2 + (opts?.includeXmpFirst ? 2 + xmpSegLen : 0) + 2 + exifSegLen + 2 + tail;
+		const out = new Uint8Array(total);
+		let pos = 0;
+		out[pos++] = 0xff;
+		out[pos++] = 0xd8;
+		if (opts?.includeXmpFirst) {
+			out[pos++] = 0xff;
+			out[pos++] = 0xe1;
+			out[pos++] = (xmpSegLen >> 8) & 0xff;
+			out[pos++] = xmpSegLen & 0xff;
+			out.set(xmpHeader, pos);
+			pos += xmpHeader.length;
+		}
+		out[pos++] = 0xff;
+		out[pos++] = 0xe1;
+		out[pos++] = (exifSegLen >> 8) & 0xff;
+		out[pos++] = exifSegLen & 0xff;
+		out.set(exifPrefix, pos);
+		pos += exifPrefix.length;
+		out.set(tiff, pos);
+		pos += tiff.length;
+		out[pos++] = 0xff;
+		out[pos++] = 0xda;
+		return out;
+	}
+
+	test('reads all 10 EXIF tags across LE/BE JPEG, WebP, and PNG via bounded Blob.slice and skips pure XMP or corrupt TIFF', async () => {
+		const leTiff = buildTiffExif({
+			littleEndian: true,
+			model: 'PariCam LE',
+			dateTime: '2026:05:09 07:08:09',
+			lensModel: 'Pari 35mm F1.4',
+			focal: [350, 10],
+			focal35: 52,
+			exposure: [1, 250],
+			fNumber: [14, 10],
+			iso: 400,
+			lat: [[35, 1], [39, 1], [36, 1]],
+			lon: [[139, 1], [44, 1], [42, 1]],
+		});
+		const guardedLeJpeg = buildGuardedBlob(buildJpegWithExif(leTiff, { includeXmpFirst: true, scanTailBytes: 120_000 }), 'image/jpeg');
+		const leParsed = await readImageFrameExif(guardedLeJpeg.blob);
+		expect(guardedLeJpeg.stats().rootArrayBufferCalls).toBe(0);
+		expect(guardedLeJpeg.stats().totalSlicedBytes).toBeLessThan(65_536);
+		expect(leParsed).toEqual({
+			Model: { description: 'PariCam LE' },
+			DateTimeOriginal: { description: '2026:05:09 07:08:09' },
+			LensModel: { description: 'Pari 35mm F1.4' },
+			FocalLength: { description: '35 mm' },
+			FocalLengthIn35mmFilm: { description: '52 mm' },
+			ExposureTime: { description: '1/250' },
+			FNumber: { description: 'f/1.4' },
+			ISOSpeedRatings: { description: '400' },
+			GPSLatitude: { description: String(35 + 39 / 60 + 36 / 3600) },
+			GPSLongitude: { description: String(139 + 44 / 60 + 42 / 3600) },
+		});
+
+		const beTiff = buildTiffExif({
+			littleEndian: false,
+			signedRationals: true,
+			model: 'PariCam BE',
+			dateTime: '2026:12:30 14:05:06',
+			lensModel: 'Macro 50mm',
+			focal: [50, 1],
+			focal35: 50,
+			exposure: [1, 2],
+			fNumber: [28, 10],
+			iso: 800,
+			lat: [[31, 1], [12, 1], [0, 1]],
+			lon: [[121, 1], [28, 1], [12, 1]],
+		});
+		const beParsed = await readImageFrameExif(new Blob([buildJpegWithExif(beTiff) as unknown as BlobPart], { type: 'image/jpeg' }));
+		expect(beParsed?.Model?.description).toBe('PariCam BE');
+		expect(beParsed?.ExposureTime?.description).toBe('0.5');
+		expect(beParsed?.FNumber?.description).toBe('f/2.8');
+		expect(beParsed?.FocalLength?.description).toBe('50 mm');
+
+		const webpPrefix = new TextEncoder().encode('Exif\0\0');
+		const buildWebpWithPayload = (fourCc: string, payload: Uint8Array) => {
+			const pad = payload.length & 1;
+			const buf = new Uint8Array(12 + 8 + payload.length + pad);
+			writeAscii(buf, 0, 'RIFF');
+			writeUint32LE(buf, 4, 4 + 8 + payload.length + pad);
+			writeAscii(buf, 8, 'WEBP');
+			writeAscii(buf, 12, fourCc);
+			writeUint32LE(buf, 16, payload.length);
+			buf.set(payload, 20);
+			return buf;
+		};
+		const prefixedWebpPayload = new Uint8Array(webpPrefix.length + leTiff.length);
+		prefixedWebpPayload.set(webpPrefix, 0);
+		prefixedWebpPayload.set(leTiff, webpPrefix.length);
+		expect((await readImageFrameExif(new Blob([buildWebpWithPayload('EXIF', leTiff) as unknown as BlobPart], { type: 'image/webp' })))?.Model?.description).toBe('PariCam LE');
+		expect((await readImageFrameExif(new Blob([buildWebpWithPayload('EXIF', prefixedWebpPayload) as unknown as BlobPart], { type: 'image/webp' })))?.Model?.description).toBe('PariCam LE');
+		expect(await readImageFrameExif(new Blob([buildWebpWithPayload('XMP ', new TextEncoder().encode('<x:xmpmeta/>')) as unknown as BlobPart], { type: 'image/webp' }))).toBeNull();
+
+		const buildPngWithPayload = (type: string, payload: Uint8Array) => {
+			const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+			const buf = new Uint8Array(sig.length + 8 + payload.length + 4 + 12);
+			buf.set(sig, 0);
+			writeUint32BE(buf, 8, payload.length);
+			writeAscii(buf, 12, type);
+			buf.set(payload, 16);
+			writeUint32BE(buf, 16 + payload.length + 4, 0);
+			writeAscii(buf, 16 + payload.length + 8, 'IEND');
+			return buf;
+		};
+		expect((await readImageFrameExif(new Blob([buildPngWithPayload('eXIf', leTiff) as unknown as BlobPart], { type: 'image/png' })))?.Model?.description).toBe('PariCam LE');
+		expect((await readImageFrameExif(new Blob([buildPngWithPayload('eXIf', prefixedWebpPayload) as unknown as BlobPart], { type: 'image/png' })))?.Model?.description).toBe('PariCam LE');
+		expect(await readImageFrameExif(new Blob([buildPngWithPayload('iTXt', new TextEncoder().encode('XML:com.adobe.xmp\0\0\0\0\0<x/>')) as unknown as BlobPart], { type: 'image/png' }))).toBeNull();
+		expect(await readImageFrameExif(new Blob([buildPngWithPayload('eXIf', new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])) as unknown as BlobPart], { type: 'image/png' }))).toBeNull();
+
+		expect(interpolateImageFrameText('{year}/{0month}/{0day} {hour}:{0minute}:{0second} {camera_model} {camera_mm} {camera_f} {camera_s} {camera_iso}', {
+			caption: 'Cap',
+			filename: 'a.jpg',
+			exif: leParsed,
+		})).toBe('2026/05/09 7:08:09 PariCam LE 35 1.4 1/250 400');
+		expect(interpolateImageFrameText('{year}/{0month}/{0day} {hour} {camera_model}', { exif: null })).toBe('2012/03/04 5 Example camera');
+		expect(interpolateImageFrameText('{camera_model} {year}/{month}', { exif: {} })).toBe('? ????/??');
+	});
+
+	test('compresses watermark output canvas directly to WebP without intermediate PNG or second createImageBitmap', async () => {
+		mocks.user.policies.watermarkAvailable = true;
+		mocks.webpSupported = true;
+		Object.assign(prefer.s, {
+			defaultImageCompressionLevel: 2,
+			defaultWatermarkPresetId: 'wm',
+			watermarkPresets: [{ id: 'wm', layers: [] }],
+		});
+		const toBlobMimes: Array<string | undefined> = [];
+		const drawnSources: unknown[] = [];
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((ctxId: string) => (
+			ctxId === '2d'
+				? {
+					imageSmoothingEnabled: true,
+					imageSmoothingQuality: 'high',
+					drawImage: (src: unknown) => { drawnSources.push(src); },
+				} as unknown as CanvasRenderingContext2D
+				: null
+		));
+		vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb: BlobCallback, mime?: string) => {
+			toBlobMimes.push(mime);
+			cb(new Blob(['direct-webp'], { type: mime ?? 'image/webp' }));
+		});
+
+		const uploader = mountUploader();
+		uploader.addFiles([new File([new Uint8Array(200_000)], 'shot.jpg', { type: 'image/jpeg' })]);
+		await vi.waitFor(() => expect(uploader.items.value[0].preprocessing).toBe(false));
+
+		expect(createImageBitmap).toHaveBeenCalledTimes(1);
+		expect(toBlobMimes).toEqual(['image/webp']);
+		expect(uploader.items.value[0].preprocessedFile?.type).toBe('image/webp');
+		expect(uploader.items.value[0].suffix).toBe('.webp');
+		expect(uploader.items.value[0].compressedSize).toBe(11);
+
+		const webglSource = window.document.createElement('canvas');
+		webglSource.width = 600;
+		webglSource.height = 400;
+		drawnSources.length = 0;
+		let resolveToBlob!: () => void;
+		vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb: BlobCallback, mime?: string) => {
+			expect(drawnSources[0]).toBe(webglSource);
+			expect(webglSource.width).toBe(600);
+			expect(webglSource.height).toBe(400);
+			resolveToBlob = () => cb(new Blob(['ok'], { type: mime ?? 'image/webp' }));
+		});
+		const task = resizeAndCompressImageSource(webglSource, {
+			maxWidth: 1500,
+			maxHeight: 1500,
+			mimeType: 'image/webp',
+			quality: 0.85,
+		});
+		expect(drawnSources[0]).toBe(webglSource);
+		resolveToBlob();
+		await task;
+		expect(webglSource.width).toBe(600);
+		expect(webglSource.height).toBe(400);
 	});
 });

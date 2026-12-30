@@ -5,6 +5,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { url as configUrl } from '@@/js/config.js';
+import { readImageFrameExif } from '@@/js/image-upload-preprocess.js';
+import type { ImageFrameExif } from '@@/js/image-upload-preprocess.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { useOptionalPakkiSettingsBridge } from '../core/settings-context.js';
@@ -122,10 +124,18 @@ export function PakkiImageFrameEditorDialog({
 		void (async () => {
 			let source: HTMLImageElement | ImageBitmap | null = null;
 			let bitmapToClose: ImageBitmap | null = null;
+			let exif: ImageFrameExif | null = null;
+			let effectiveFilename: string | null = imageFilename;
 			try {
 				if (sampleType === 'provided' && customFile) {
-					bitmapToClose = await window.createImageBitmap(customFile);
-					source = bitmapToClose;
+					const [bitmap, parsedExif] = await Promise.all([
+						window.createImageBitmap(customFile),
+						readImageFrameExif(customFile),
+					]);
+					bitmapToClose = bitmap;
+					source = bitmap;
+					exif = parsedExif ?? {};
+					effectiveFilename = providedImage ? imageFilename : customFile.name;
 				} else if (sampleType === '2_3') {
 					source = await loadImg('/client-assets/sample/2-3.jpg');
 				} else {
@@ -140,7 +150,8 @@ export function PakkiImageFrameEditorDialog({
 					image: source,
 					params,
 					caption: imageCaption,
-					filename: imageFilename,
+					filename: effectiveFilename,
+					exif,
 					renderAsPreview: true,
 					context: {
 						profileUrl,
@@ -156,7 +167,7 @@ export function PakkiImageFrameEditorDialog({
 		return () => {
 			cancelled = true;
 		};
-	}, [customFile, imageCaption, imageFilename, params, sampleType, settingsBridge?.renderQrCodeSvg, snapshot?.user?.id]);
+	}, [customFile, imageCaption, imageFilename, params, providedImage, sampleType, settingsBridge?.renderQrCodeSvg, snapshot?.user?.id]);
 
 	const handleCancel = useCallback(async () => {
 		if (presetEditMode) {

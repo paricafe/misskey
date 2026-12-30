@@ -13,6 +13,7 @@ import {
 	PakkiEmbedCodeDialog,
 	PakkiGlobalChrome,
 	PakkiHostProvider,
+	PakkiImageFrameEditorDialog,
 	PakkiNotFoundPage,
 	PakkiOverlayHost,
 	PakkiPageWindowDialog,
@@ -349,5 +350,90 @@ describe('pakki Phase 1 zero-Vue overlays, 404 route & global chrome', () => {
 
 	it('exposes PakkiAuthenticateDialog function', () => {
 		expect(PakkiAuthenticateDialog).toBeTypeOf('function');
+	});
+
+	it('passes parsed EXIF tags from provided photo to PakkiImageFrameEditorDialog preview', async () => {
+		const fillTexts: string[] = [];
+		const originalCreateImageBitmap = globalThis.createImageBitmap;
+		globalThis.createImageBitmap = vi.fn(async () => ({
+			width: 800,
+			height: 600,
+			close: vi.fn(),
+		} as unknown as ImageBitmap));
+		const getContextSpy = vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId: string) => {
+			if (contextId !== '2d') return null;
+			return {
+				drawImage: vi.fn(),
+				fillRect: vi.fn(),
+				fillText: (text: string) => { fillTexts.push(text); },
+				save: vi.fn(),
+				restore: vi.fn(),
+				beginPath: vi.fn(),
+				roundRect: vi.fn(),
+				clip: vi.fn(),
+			} as unknown as CanvasRenderingContext2D;
+		});
+
+		const encoder = new TextEncoder();
+		const model = encoder.encode('PariPreviewCam\0');
+		const tiff = new Uint8Array(8 + 2 + 12 + 4 + model.length);
+		tiff[0] = 0x49;
+		tiff[1] = 0x49;
+		const tv = new DataView(tiff.buffer);
+		tv.setUint16(2, 0x002a, true);
+		tv.setUint32(4, 8, true);
+		tv.setUint16(8, 1, true);
+		tv.setUint16(10, 0x0110, true);
+		tv.setUint16(12, 2, true);
+		tv.setUint32(14, model.length, true);
+		tv.setUint32(18, 26, true);
+		tiff.set(model, 26);
+
+		const exifPrefix = encoder.encode('Exif\0\0');
+		const segLen = 2 + exifPrefix.length + tiff.length;
+		const jpeg = new Uint8Array(2 + 2 + segLen + 2);
+		jpeg[0] = 0xff;
+		jpeg[1] = 0xd8;
+		jpeg[2] = 0xff;
+		jpeg[3] = 0xe1;
+		jpeg[4] = (segLen >> 8) & 0xff;
+		jpeg[5] = segLen & 0xff;
+		jpeg.set(exifPrefix, 6);
+		jpeg.set(tiff, 6 + exifPrefix.length);
+		jpeg[jpeg.length - 2] = 0xff;
+		jpeg[jpeg.length - 1] = 0xda;
+
+		const photo = new File([jpeg], 'preview.jpg', { type: 'image/jpeg' });
+		try {
+			await act(async () => {
+				root.render(
+					createElement(PakkiImageFrameEditorDialog, {
+						image: photo,
+						imageFilename: 'preview.jpg',
+						params: {
+							borderThickness: 0.05,
+							borderRadius: 0,
+							labelTop: { enabled: false, scale: 1, padding: 0.1, textBig: '', textSmall: '', centered: false, withQrCode: false },
+							labelBottom: { enabled: true, scale: 1, padding: 0.1, textBig: '{camera_model}', textSmall: '{camera_mm}', centered: false, withQrCode: false },
+							bgColor: [1, 1, 1],
+							fgColor: [0, 0, 0],
+							font: 'sans-serif',
+						},
+					}),
+				);
+			});
+			await vi.waitFor(() => {
+				expect(fillTexts).toContain('PariPreviewCam');
+			});
+			expect(fillTexts).not.toContain('Example camera');
+			expect(fillTexts).not.toContain('123');
+		} finally {
+			getContextSpy.mockRestore();
+			if (originalCreateImageBitmap) {
+				globalThis.createImageBitmap = originalCreateImageBitmap;
+			} else {
+				Reflect.deleteProperty(globalThis, 'createImageBitmap');
+			}
+		}
 	});
 });

@@ -18,7 +18,9 @@ import {
 	hasImagePrivacyMetadata,
 	isImageBlobAnimated,
 	isWebpEncodeSupported,
+	readImageFrameExif,
 	resizeAndCompressImageBlob,
+	resizeAndCompressImageSource,
 } from '@@/js/image-upload-preprocess.js';
 import { uploadFile, UploadAbortedError } from '@/utility/drive.js';
 import * as os from '@/os.js';
@@ -753,8 +755,25 @@ export function useUploader(options: {
 	async function preprocessForImage(item: UploaderItem, signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 		let preprocessedFile: Blob | File = item.file;
+		let compressedDirectly = false;
 
+		const compressionSettings = getCompressionSettings(item.compressionLevel);
+		const canCompress = item.compressionLevel !== 0 && compressionSettings != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
 		const needsWatermark = item.watermarkLayers != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type) && $i.policies.watermarkAvailable;
+		const needsImageFrame = item.imageFrameParams != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
+
+		const compressOverlayCanvas = async (canvas: HTMLCanvasElement): Promise<Blob> => {
+			const webpSupported = isWebpEncodeSupported();
+			const mimeType: 'image/webp' | 'image/jpeg' = webpSupported ? 'image/webp' : 'image/jpeg';
+			return await resizeAndCompressImageSource(canvas, {
+				mimeType,
+				maxWidth: compressionSettings!.maxWidth,
+				maxHeight: compressionSettings!.maxHeight,
+				quality: webpSupported ? 0.85 : 0.8,
+				signal,
+			});
+		};
+
 		if (needsWatermark && item.watermarkLayers != null) {
 			const canvas = window.document.createElement('canvas');
 			try {
@@ -763,6 +782,8 @@ export function useUploader(options: {
 					signal.throwIfAborted();
 					const WatermarkRenderer = await import('@/utility/watermark/WatermarkRenderer.js').then(x => x.WatermarkRenderer);
 					signal.throwIfAborted();
+					canvas.width = watermarkBitmap.width;
+					canvas.height = watermarkBitmap.height;
 					const renderer = new WatermarkRenderer({
 						canvas: canvas,
 						renderWidth: watermarkBitmap.width,
@@ -773,7 +794,12 @@ export function useUploader(options: {
 					try {
 						await renderer.render(item.watermarkLayers);
 						signal.throwIfAborted();
-						preprocessedFile = await canvasToBlob(canvas);
+						if (canCompress && !needsImageFrame) {
+							preprocessedFile = await compressOverlayCanvas(canvas);
+							compressedDirectly = true;
+						} else {
+							preprocessedFile = await canvasToBlob(canvas);
+						}
 					} finally {
 						renderer.destroy();
 					}
@@ -787,19 +813,18 @@ export function useUploader(options: {
 		}
 
 		signal.throwIfAborted();
-		const needsImageFrame = item.imageFrameParams != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
 		if (needsImageFrame && item.imageFrameParams != null) {
 			const canvas = window.document.createElement('canvas');
 			try {
-				const ExifReader = await import('exifreader');
-				signal.throwIfAborted();
-				const exif = await ExifReader.load(await item.file.arrayBuffer());
+				const exif = (await readImageFrameExif(item.file)) ?? {};
 				signal.throwIfAborted();
 				const ImageFrameRenderer = await import('@/utility/image-frame-renderer/ImageFrameRenderer.js').then(x => x.ImageFrameRenderer);
 				signal.throwIfAborted();
 				const frameBitmap = await window.createImageBitmap(preprocessedFile);
 				try {
 					signal.throwIfAborted();
+					canvas.width = frameBitmap.width;
+					canvas.height = frameBitmap.height;
 					const frameRenderer = new ImageFrameRenderer({
 						canvas: canvas,
 						image: frameBitmap,
@@ -811,7 +836,12 @@ export function useUploader(options: {
 					try {
 						await frameRenderer.render(item.imageFrameParams);
 						signal.throwIfAborted();
-						preprocessedFile = await canvasToBlob(canvas);
+						if (canCompress) {
+							preprocessedFile = await compressOverlayCanvas(canvas);
+							compressedDirectly = true;
+						} else {
+							preprocessedFile = await canvasToBlob(canvas);
+						}
 					} finally {
 						frameRenderer.destroy();
 					}
@@ -828,12 +858,18 @@ export function useUploader(options: {
 		item.compressedSize = null;
 		item.suffix = '';
 
-		const compressionSettings = getCompressionSettings(item.compressionLevel);
-		const canCompress = item.compressionLevel !== 0 && compressionSettings && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
+		if (compressedDirectly) {
+			const outputMime: 'image/webp' | 'image/jpeg' = preprocessedFile.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+			item.compressedSize = preprocessedFile.size < item.file.size ? preprocessedFile.size : null;
+			item.suffix = '.' + mimeTypeMap[outputMime];
+			item.preprocessedFile = preprocessedFile;
+			return;
+		}
+
 		const needsCompress = canCompress && !(await isImageBlobAnimated(preprocessedFile));
 		signal.throwIfAborted();
 
-		if (needsCompress) {
+		if (needsCompress && compressionSettings != null) {
 			const webpSupported = isWebpEncodeSupported();
 			const mimeType: 'image/webp' | 'image/jpeg' = webpSupported ? 'image/webp' : 'image/jpeg';
 

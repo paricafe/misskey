@@ -560,4 +560,110 @@ describe('Pakki client-side upload compression', () => {
 		expect(res!.blob.type).toBe('image/jpeg');
 		expect(res!.suffix).toBe('.jpg');
 	});
+
+	it('compresses watermark and frame overlays directly without intermediate PNG, keeps PNG at level 0, and reads EXIF via Blob.slice', async () => {
+		const fillTexts: string[] = [];
+		const toBlobMimes: Array<string | undefined> = [];
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId: string) => {
+			if (contextId !== '2d') return null;
+			return {
+				imageSmoothingEnabled: true,
+				imageSmoothingQuality: 'high',
+				clearRect: vi.fn(),
+				drawImage: vi.fn(),
+				fillRect: vi.fn(),
+				fillText: (text: string) => { fillTexts.push(text); },
+				measureText: (text: string) => ({ width: text.length * 10 }),
+				translate: vi.fn(),
+				rotate: vi.fn(),
+				save: vi.fn(),
+				restore: vi.fn(),
+				beginPath: vi.fn(),
+				roundRect: vi.fn(),
+				clip: vi.fn(),
+			} as unknown as CanvasRenderingContext2D;
+		});
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,UklGRg==');
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb: BlobCallback, mime?: string) => {
+			toBlobMimes.push(mime);
+			cb(new Blob(['out'], { type: mime ?? 'image/png' }));
+		});
+		const createBitmapSpy = vi.fn(async () => ({
+			width: 2400,
+			height: 1600,
+			close: bitmapCloseSpy,
+		} as unknown as ImageBitmap));
+		globalThis.createImageBitmap = createBitmapSpy;
+
+		const encoder = new TextEncoder();
+		const model = encoder.encode('PakkiCam\0');
+		const tiff = new Uint8Array(8 + 2 + 12 + 4 + model.length);
+		tiff[0] = 0x49;
+		tiff[1] = 0x49;
+		const tv = new DataView(tiff.buffer);
+		tv.setUint16(2, 0x002a, true);
+		tv.setUint32(4, 8, true);
+		tv.setUint16(8, 1, true);
+		tv.setUint16(10, 0x0110, true);
+		tv.setUint16(12, 2, true);
+		tv.setUint32(14, model.length, true);
+		tv.setUint32(18, 26, true);
+		tiff.set(model, 26);
+
+		const exifPrefix = encoder.encode('Exif\0\0');
+		const segLen = 2 + exifPrefix.length + tiff.length;
+		const jpeg = new Uint8Array(2 + 2 + segLen + 2);
+		jpeg[0] = 0xff;
+		jpeg[1] = 0xd8;
+		jpeg[2] = 0xff;
+		jpeg[3] = 0xe1;
+		jpeg[4] = (segLen >> 8) & 0xff;
+		jpeg[5] = segLen & 0xff;
+		jpeg.set(exifPrefix, 6);
+		jpeg.set(tiff, 6 + exifPrefix.length);
+		jpeg[jpeg.length - 2] = 0xff;
+		jpeg[jpeg.length - 1] = 0xda;
+
+		const exifFile = new File([jpeg], 'framed.jpg', { type: 'image/jpeg' });
+		const arrayBufferSpy = vi.spyOn(exifFile, 'arrayBuffer').mockImplementation(() => {
+			throw new Error('full arrayBuffer forbidden');
+		});
+
+		const item = makeMockUploadItem(exifFile, 2);
+		item.watermarkLayers = [{
+			id: 'wm1',
+			type: 'text',
+			text: 'hello',
+			repeat: false,
+			noBoundingBoxExpansion: false,
+			scale: 1,
+			angle: 0,
+			align: { x: 'right', y: 'bottom' },
+			opacity: 0.5,
+		}];
+		item.imageFrameParams = {
+			borderThickness: 0.05,
+			borderRadius: 0,
+			labelTop: { enabled: false, scale: 1, padding: 0.1, textBig: '', textSmall: '', centered: false, withQrCode: false },
+			labelBottom: { enabled: true, scale: 1, padding: 0.1, textBig: '{camera_model}', textSmall: '', centered: false, withQrCode: false },
+			bgColor: [1, 1, 1],
+			fgColor: [0, 0, 0],
+			font: 'sans-serif',
+		};
+
+		const directResult = await preprocessPakkiUploadItem(item, new AbortController().signal, () => {}, { watermarkAvailable: true });
+		expect(directResult).not.toBeNull();
+		expect(directResult!.suffix).toBe('.webp');
+		expect(directResult!.blob.type).toBe('image/webp');
+		expect(createBitmapSpy).toHaveBeenCalledTimes(1);
+		expect(toBlobMimes).toEqual(['image/webp']);
+		expect(fillTexts).toContain('PakkiCam');
+		expect(arrayBufferSpy).not.toHaveBeenCalled();
+
+		toBlobMimes.length = 0;
+		const pngResult = await preprocessPakkiUploadItem({ ...item, compressionLevel: 0 }, new AbortController().signal, () => {}, { watermarkAvailable: true });
+		expect(pngResult?.suffix).toBe('.png');
+		expect(pngResult?.blob.type).toBe('image/png');
+		expect(toBlobMimes).toEqual(['image/png']);
+	});
 });

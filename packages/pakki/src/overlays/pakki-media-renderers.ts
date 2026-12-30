@@ -3,7 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { interpolateImageFrameText } from '@@/js/image-upload-preprocess.js';
 import type { PakkiQrCodeOptions } from '../core/settings-context.js';
+
+export { interpolateImageFrameText };
 
 export type PakkiWatermarkAlign = {
 	x: 'left' | 'center' | 'right';
@@ -312,67 +315,13 @@ export async function renderWatermarkToCanvas(options: {
 	}
 }
 
-export function interpolateImageFrameText(
-	text: string,
-	opts: {
-		caption?: string | null;
-		filename?: string | null;
-		exif?: Record<string, { description?: string } | undefined> | null;
-	} = {},
-): string {
-	const exif = opts.exif ?? null;
-	const dateRaw = exif == null ? '2012:03:04 05:06:07' : (exif.DateTimeOriginal?.description ?? '????:??:?? ??:??:??');
-	const datePart = dateRaw.split(' ')[0]?.replaceAll(':', '/') ?? '????/??/??';
-	const timePart = dateRaw.split(' ')[1] ?? '??:??:??';
-	const [yyyy = '????', mm = '??', dd = '??'] = datePart.split('/');
-	const [hh = '??', min = '??', ss = '??'] = timePart.split(':');
-	const model = exif == null ? 'Example camera' : exif.Model?.description;
-	const lens = exif == null ? 'Example lens 123mm f/1.23' : exif.LensModel?.description;
-	const mmVal = (exif == null ? '123mm' : exif.FocalLength?.description)?.replace(/\s*mm/i, '');
-	const mm35Val = (exif == null ? '123mm' : exif.FocalLengthIn35mmFilm?.description)?.replace(/\s*mm/i, '');
-	const fVal = (exif == null ? '1.23' : exif.FNumber?.description)?.replace('f/', '');
-	const sVal = exif == null ? '1/234' : exif.ExposureTime?.description;
-	const isoVal = exif == null ? '123' : exif.ISOSpeedRatings?.description;
-	const latVal = exif == null ? '123.000000000000123' : exif.GPSLatitude?.description;
-	const longVal = exif == null ? '456.000000000000123' : exif.GPSLongitude?.description;
-
-	return text.replaceAll(/\{(\w+)\}/g, (_: string, key: string) => {
-		switch (key) {
-			case 'caption': return opts.caption ?? '?';
-			case 'filename': return opts.filename ?? '?';
-			case 'filename_without_ext': return opts.filename?.replace(/\.[^/.]+$/, '') ?? '?';
-			case 'year': return yyyy;
-			case 'month': return mm.replace(/^0/, '');
-			case 'day': return dd.replace(/^0/, '');
-			case 'hour': return hh.replace(/^0/, '');
-			case 'minute': return min.replace(/^0/, '');
-			case 'second': return ss.replace(/^0/, '');
-			case '0month': return mm;
-			case '0day': return dd;
-			case '0hour': return hh;
-			case '0minute': return min;
-			case '0second': return ss;
-			case 'camera_model': return model ?? '?';
-			case 'camera_lens_model': return lens ?? '?';
-			case 'camera_mm': return mmVal ?? '?';
-			case 'camera_mm_35': return mm35Val ?? '?';
-			case 'camera_f': return fVal ?? '?';
-			case 'camera_s': return sVal ?? '?';
-			case 'camera_iso': return isoVal ?? '?';
-			case 'gps_lat': return latVal ?? '?';
-			case 'gps_long': return longVal ?? '?';
-			default: return '?';
-		}
-	});
-}
-
 export async function renderImageFrameToCanvas(options: {
 	canvas: HTMLCanvasElement;
-	image: HTMLImageElement | ImageBitmap;
+	image: HTMLImageElement | ImageBitmap | HTMLCanvasElement;
 	params: PakkiImageFrameParams;
 	caption?: string | null;
 	filename?: string | null;
-	exif?: Record<string, { description?: string } | undefined> | null;
+	exif?: Record<string, { description?: string | number } | undefined> | null;
 	renderAsPreview?: boolean;
 	context?: PakkiMediaRenderContext;
 }): Promise<void> {

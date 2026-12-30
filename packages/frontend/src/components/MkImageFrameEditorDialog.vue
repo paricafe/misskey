@@ -158,7 +158,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup lang="ts">
 import { ref, useTemplateRef, watch, onMounted, onUnmounted, reactive, nextTick } from 'vue';
-import ExifReader from 'exifreader';
+import { readImageFrameExif } from '@@/js/image-upload-preprocess.js';
 import { throttle } from 'throttle-debounce';
 import MkPreviewWithControls from './MkPreviewWithControls.vue';
 import type { ImageFrameParams, ImageFramePreset } from '@/utility/image-frame-renderer/ImageFrameRenderer.js';
@@ -315,7 +315,7 @@ async function initRenderer() {
 	} else if (imageFile != null) {
 		imageBitmap = await window.createImageBitmap(imageFile);
 
-		const exif = ExifReader.load(await imageFile.arrayBuffer());
+		const exif = (await readImageFrameExif(imageFile)) ?? {};
 
 		renderer = new ImageFrameRenderer({
 			canvas: canvasEl.value,

@@ -4,7 +4,8 @@
  */
 
 import { url } from '@@/js/config.js';
-import ExifReader from 'exifreader';
+import { interpolateImageFrameText } from '@@/js/image-upload-preprocess.js';
+import type { ImageFrameExif } from '@@/js/image-upload-preprocess.js';
 import { FN_frame } from './frame.js';
 import { ImageCompositor } from '@/lib/ImageCompositor.js';
 import { qrOptions, qrcodeImageBitmap } from '@/utility/qr-code.js';
@@ -41,7 +42,7 @@ export type ImageFramePreset = {
 export class ImageFrameRenderer {
 	private compositor: ImageCompositor<{ frame: typeof FN_frame }>;
 	private image: HTMLImageElement | ImageBitmap;
-	private exif: ExifReader.Tags | null;
+	private exif: ImageFrameExif | null;
 	private caption: string | null = null;
 	private filename: string | null = null;
 	private renderAsPreview = false;
@@ -49,7 +50,7 @@ export class ImageFrameRenderer {
 	constructor(options: {
 		canvas: HTMLCanvasElement,
 		image: HTMLImageElement | ImageBitmap,
-		exif: ExifReader.Tags | null,
+		exif: ImageFrameExif | null,
 		filename: string | null,
 		caption: string | null,
 		renderAsPreview?: boolean,
@@ -72,55 +73,10 @@ export class ImageFrameRenderer {
 	}
 
 	private interpolateTemplateText(text: string) {
-		const DateTimeOriginal = this.exif == null ? '2012:03:04 5:06:07' : this.exif.DateTimeOriginal?.description;
-		const Model = this.exif == null ? 'Example camera' : this.exif.Model?.description;
-		const LensModel = this.exif == null ? 'Example lens 123mm f/1.23' : this.exif.LensModel?.description;
-		const FocalLength = this.exif == null ? '123mm' : this.exif.FocalLength?.description;
-		const FocalLengthIn35mmFilm = this.exif == null ? '123mm' : this.exif.FocalLengthIn35mmFilm?.description;
-		const ExposureTime = this.exif == null ? '1/234' : this.exif.ExposureTime?.description;
-		const FNumber = this.exif == null ? '1.23' : this.exif.FNumber?.description;
-		const ISOSpeedRatings = this.exif == null ? '123' : this.exif.ISOSpeedRatings?.description;
-		const GPSLatitude = this.exif == null ? '123.000000000000123' : this.exif.GPSLatitude?.description.toString();
-		const GPSLongitude = this.exif == null ? '456.000000000000123' : this.exif.GPSLongitude?.description.toString();
-		return text.replaceAll(/\{(\w+)\}/g, (_: string, key: string) => {
-			let meta_date = DateTimeOriginal ?? '????:??:?? ??:??:??';
-			if (meta_date.includes('T') || meta_date.includes('Z')) {
-				const parsed = new Date(meta_date);
-				const yyyy = parsed.getFullYear().toString().padStart(4, '0');
-				const mm = (parsed.getMonth() + 1).toString().padStart(2, '0');
-				const dd = parsed.getDate().toString().padStart(2, '0');
-				const hh = parsed.getHours().toString().padStart(2, '0');
-				const min = parsed.getMinutes().toString().padStart(2, '0');
-				const ss = parsed.getSeconds().toString().padStart(2, '0');
-				meta_date = `${yyyy}:${mm}:${dd} ${hh}:${min}:${ss}`;
-			}
-			const date = meta_date.split(' ')[0].replaceAll(':', '/');
-			switch (key) {
-				case 'caption': return this.caption ?? '?';
-				case 'filename': return this.filename ?? '?';
-				case 'filename_without_ext': return this.filename?.replace(/\.[^/.]+$/, '') ?? '?';
-				case 'year': return date.split('/')[0];
-				case 'month': return date.split('/')[1].replace(/^0/, '');
-				case 'day': return date.split('/')[2].replace(/^0/, '');
-				case 'hour': return meta_date.split(' ')[1].split(':')[0].replace(/^0/, '');
-				case 'minute': return meta_date.split(' ')[1].split(':')[1].replace(/^0/, '');
-				case 'second': return meta_date.split(' ')[1].split(':')[2].replace(/^0/, '');
-				case '0month': return date.split('/')[1];
-				case '0day': return date.split('/')[2];
-				case '0hour': return meta_date.split(' ')[1].split(':')[0];
-				case '0minute': return meta_date.split(' ')[1].split(':')[1];
-				case '0second': return meta_date.split(' ')[1].split(':')[2];
-				case 'camera_model': return Model ?? '?';
-				case 'camera_lens_model': return LensModel ?? '?';
-				case 'camera_mm': return FocalLength?.replace(' mm', '').replace('mm', '') ?? '?';
-				case 'camera_mm_35': return FocalLengthIn35mmFilm?.replace(' mm', '').replace('mm', '') ?? '?';
-				case 'camera_f': return FNumber?.replace('f/', '') ?? '?';
-				case 'camera_s': return ExposureTime ?? '?';
-				case 'camera_iso': return ISOSpeedRatings ?? '?';
-				case 'gps_lat': return GPSLatitude ?? '?';
-				case 'gps_long': return GPSLongitude ?? '?';
-				default: return '?';
-			}
+		return interpolateImageFrameText(text, {
+			caption: this.caption,
+			filename: this.filename,
+			exif: this.exif,
 		});
 	}
 
@@ -129,61 +85,66 @@ export class ImageFrameRenderer {
 		const labelCanvasCtx = window.document.createElement('canvas').getContext('2d')!;
 		labelCanvasCtx.canvas.width = renderWidth;
 		labelCanvasCtx.canvas.height = renderHeight;
-		const fontSize = scaleBase / 30;
-		const textsMarginLeft = Math.max(fontSize * 2, paddingLeft);
-		const textsMarginRight = textsMarginLeft;
-		const withQrCode = params.withQrCode;
-		const qrSize = scaleBase * 0.1;
-		const qrMarginRight = Math.max((labelCanvasCtx.canvas.height - qrSize) / 2, paddingRight);
+		try {
+			const fontSize = scaleBase / 30;
+			const textsMarginLeft = Math.max(fontSize * 2, paddingLeft);
+			const textsMarginRight = textsMarginLeft;
+			const withQrCode = params.withQrCode;
+			const qrSize = scaleBase * 0.1;
+			const qrMarginRight = Math.max((labelCanvasCtx.canvas.height - qrSize) / 2, paddingRight);
 
-		labelCanvasCtx.fillStyle = `rgb(${Math.floor(fgColor[0] * 255)}, ${Math.floor(fgColor[1] * 255)}, ${Math.floor(fgColor[2] * 255)})`;
-		labelCanvasCtx.font = `bold ${fontSize}px ${font}`;
-		labelCanvasCtx.textBaseline = 'middle';
+			labelCanvasCtx.fillStyle = `rgb(${Math.floor(fgColor[0] * 255)}, ${Math.floor(fgColor[1] * 255)}, ${Math.floor(fgColor[2] * 255)})`;
+			labelCanvasCtx.font = `bold ${fontSize}px ${font}`;
+			labelCanvasCtx.textBaseline = 'middle';
 
-		const titleY = params.textSmall === '' ? (labelCanvasCtx.canvas.height / 2) : (labelCanvasCtx.canvas.height / 2) - (fontSize * 0.9);
-		if (params.centered) {
-			labelCanvasCtx.textAlign = 'center';
-			labelCanvasCtx.fillText(this.interpolateTemplateText(params.textBig), labelCanvasCtx.canvas.width / 2, titleY, labelCanvasCtx.canvas.width - textsMarginLeft - textsMarginRight);
-		} else {
-			labelCanvasCtx.textAlign = 'left';
-			labelCanvasCtx.fillText(this.interpolateTemplateText(params.textBig), textsMarginLeft, titleY, labelCanvasCtx.canvas.width - textsMarginLeft - (withQrCode ? (qrSize + qrMarginRight + (fontSize * 1)) : textsMarginRight));
-		}
-
-		labelCanvasCtx.fillStyle = `rgba(${Math.floor(fgColor[0] * 255)}, ${Math.floor(fgColor[1] * 255)}, ${Math.floor(fgColor[2] * 255)}, 0.5)`;
-		labelCanvasCtx.font = `${fontSize * 0.85}px ${font}`;
-		labelCanvasCtx.textBaseline = 'middle';
-
-		const textY = params.textBig === '' ? (labelCanvasCtx.canvas.height / 2) : (labelCanvasCtx.canvas.height / 2) + (fontSize * 0.9);
-		if (params.centered) {
-			labelCanvasCtx.textAlign = 'center';
-			labelCanvasCtx.fillText(this.interpolateTemplateText(params.textSmall), labelCanvasCtx.canvas.width / 2, textY, labelCanvasCtx.canvas.width - textsMarginLeft - textsMarginRight);
-		} else {
-			labelCanvasCtx.textAlign = 'left';
-			labelCanvasCtx.fillText(this.interpolateTemplateText(params.textSmall), textsMarginLeft, textY, labelCanvasCtx.canvas.width - textsMarginLeft - (withQrCode ? (qrSize + qrMarginRight + (fontSize * 1)) : textsMarginRight));
-		}
-
-		if (withQrCode) {
-			try {
-				const qrImageBitmap = await qrcodeImageBitmap(`${url}/users/${$i.id}`, {
-					...qrOptions,
-					size: labelCanvasCtx.canvas.height,
-					color: `rgb(${Math.floor(fgColor[0] * 255)}, ${Math.floor(fgColor[1] * 255)}, ${Math.floor(fgColor[2] * 255)})`,
-					background: 'transparent',
-				});
-
-				labelCanvasCtx.drawImage(
-					qrImageBitmap,
-					labelCanvasCtx.canvas.width - qrSize - qrMarginRight,
-					(labelCanvasCtx.canvas.height - qrSize) / 2,
-					qrSize,
-					qrSize,
-				);
-				qrImageBitmap.close();
-			} catch (_) {
+			const titleY = params.textSmall === '' ? (labelCanvasCtx.canvas.height / 2) : (labelCanvasCtx.canvas.height / 2) - (fontSize * 0.9);
+			if (params.centered) {
+				labelCanvasCtx.textAlign = 'center';
+				labelCanvasCtx.fillText(this.interpolateTemplateText(params.textBig), labelCanvasCtx.canvas.width / 2, titleY, labelCanvasCtx.canvas.width - textsMarginLeft - textsMarginRight);
+			} else {
+				labelCanvasCtx.textAlign = 'left';
+				labelCanvasCtx.fillText(this.interpolateTemplateText(params.textBig), textsMarginLeft, titleY, labelCanvasCtx.canvas.width - textsMarginLeft - (withQrCode ? (qrSize + qrMarginRight + (fontSize * 1)) : textsMarginRight));
 			}
-		}
 
-		return labelCanvasCtx.getImageData(0, 0, labelCanvasCtx.canvas.width, labelCanvasCtx.canvas.height); ;
+			labelCanvasCtx.fillStyle = `rgba(${Math.floor(fgColor[0] * 255)}, ${Math.floor(fgColor[1] * 255)}, ${Math.floor(fgColor[2] * 255)}, 0.5)`;
+			labelCanvasCtx.font = `${fontSize * 0.85}px ${font}`;
+			labelCanvasCtx.textBaseline = 'middle';
+
+			const textY = params.textBig === '' ? (labelCanvasCtx.canvas.height / 2) : (labelCanvasCtx.canvas.height / 2) + (fontSize * 0.9);
+			if (params.centered) {
+				labelCanvasCtx.textAlign = 'center';
+				labelCanvasCtx.fillText(this.interpolateTemplateText(params.textSmall), labelCanvasCtx.canvas.width / 2, textY, labelCanvasCtx.canvas.width - textsMarginLeft - textsMarginRight);
+			} else {
+				labelCanvasCtx.textAlign = 'left';
+				labelCanvasCtx.fillText(this.interpolateTemplateText(params.textSmall), textsMarginLeft, textY, labelCanvasCtx.canvas.width - textsMarginLeft - (withQrCode ? (qrSize + qrMarginRight + (fontSize * 1)) : textsMarginRight));
+			}
+
+			if (withQrCode) {
+				try {
+					const qrImageBitmap = await qrcodeImageBitmap(`${url}/users/${$i.id}`, {
+						...qrOptions,
+						size: labelCanvasCtx.canvas.height,
+						color: `rgb(${Math.floor(fgColor[0] * 255)}, ${Math.floor(fgColor[1] * 255)}, ${Math.floor(fgColor[2] * 255)})`,
+						background: 'transparent',
+					});
+
+					labelCanvasCtx.drawImage(
+						qrImageBitmap,
+						labelCanvasCtx.canvas.width - qrSize - qrMarginRight,
+						(labelCanvasCtx.canvas.height - qrSize) / 2,
+						qrSize,
+						qrSize,
+					);
+					qrImageBitmap.close();
+				} catch (_) {
+				}
+			}
+
+			return labelCanvasCtx.getImageData(0, 0, labelCanvasCtx.canvas.width, labelCanvasCtx.canvas.height);
+		} finally {
+			labelCanvasCtx.canvas.width = 0;
+			labelCanvasCtx.canvas.height = 0;
+		}
 	}
 
 	public async render(params: ImageFrameParams): Promise<void> {

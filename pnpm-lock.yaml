@@ -849,9 +849,6 @@ importers:
       eventemitter3:
         specifier: 5.0.4
         version: 5.0.4
-      exifreader:
-        specifier: 4.58.0
-        version: 4.58.0
       frontend-shared:
         specifier: workspace:*
         version: link:../frontend-shared
@@ -1606,9 +1603,6 @@ importers:
       etiket:
         specifier: 1.1.0
         version: 1.1.0
-      exifreader:
-        specifier: 4.58.0
-        version: 4.58.0
       frontend-shared:
         specifier: workspace:*
         version: link:../frontend-shared
@@ -4636,10 +4630,6 @@ packages:
   '@webcontainer/env@1.1.1':
     resolution: {integrity: sha512-6aN99yL695Hi9SuIk1oC88l9o0gmxL1nGWWQ/kNy81HigJ0FoaoTXpytCj6ItzgyCEwA9kF1wixsTuv5cjsgng==}
 
-  '@xmldom/xmldom@0.9.12':
-    resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
-    engines: {node: '>=14.6'}
-
   '@zip.js/zip.js@2.27.0':
     resolution: {integrity: sha512-l+MBRJNN6a4wt2sVc/8Hl9kh/RqI2N9XZ1YxjB9o9OoJR8dTQpLITZrxYWfBe3cTYAIPhhe7rGLtcv/0A02LPg==}
     engines: {bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0'}
@@ -5582,10 +5572,6 @@ packages:
   execa@9.6.1:
     resolution: {integrity: sha512-9Be3ZoN4LmYR90tUoVu2te2BsbzHfhJyfEiAVfz7N5/zv+jduIfLrV2xdQXOHbaD6KgpGdO9PRPM1Y4Q9QkPkA==}
     engines: {node: ^18.19.0 || >=20.5.0}
-
-  exifreader@4.58.0:
-    resolution: {integrity: sha512-rV9gt++10ZXXj62yfW3+GCkG6HDtRho9UuCsjUgXVS3DazbRkoBW0r4dzkFpfzI9sRaotxM6T3Q6VRgr/4jO/w==}
-    hasBin: true
 
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
@@ -11915,9 +11901,6 @@ snapshots:
 
   '@webcontainer/env@1.1.1': {}
 
-  '@xmldom/xmldom@0.9.12':
-    optional: true
-
   '@zip.js/zip.js@2.27.0': {}
 
   abbrev@5.0.0: {}
@@ -13126,10 +13109,6 @@ snapshots:
       signal-exit: 4.1.0
       strip-final-newline: 4.0.0
       yoctocolors: 2.2.0
-
-  exifreader@4.58.0:
-    optionalDependencies:
-      '@xmldom/xmldom': 0.9.12
 
   expect-type@1.4.0: {}
 
