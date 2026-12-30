@@ -5,6 +5,7 @@
 
 import { nextTick, ref, defineAsyncComponent } from 'vue';
 import { getTextareaCaretCoordinates } from '@@/js/textarea-caret.js';
+import { consumeClosingEmojiTail } from '@@/js/post-form-emoji-editor.js';
 import { toASCII } from 'punycode.js';
 import type { Ref } from 'vue';
 import type { CompleteInfo } from '@/components/MkAutocomplete.vue';
@@ -312,7 +313,7 @@ export class Autocomplete {
 			const source = this.text;
 			const before = source.substring(0, caret ?? 0);
 			const trimmedBefore = before.substring(0, before.lastIndexOf(':'));
-			const after = source.substring(caret ?? 0);
+			const after = consumeClosingEmojiTail(source.substring(caret ?? 0));
 
 			if (prefer.s.emojiAutoSpacing) {
 				const needSpaceBefore = trimmedBefore.length > 0 && !trimmedBefore.endsWith(' ');

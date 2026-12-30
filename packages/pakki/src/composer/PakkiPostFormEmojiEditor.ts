@@ -20,8 +20,10 @@ import { usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { cx, h } from '../shell/h.js';
 import {
 	EditorHistory,
+	clampEditorSelection,
 	getDomSelectionOffsets,
 	getEditorNodeOffset,
+	getEmojiEditOffset,
 	resolveDomPositionFromOffset,
 	serializeEditorDom,
 	syncEditorDom,
@@ -94,12 +96,6 @@ const BLOCKED_FORMAT_INPUT_TYPES = new Set([
 	'formatFontName',
 ]);
 
-function clampSelection(start: number, end: number, textLength: number): { start: number; end: number } {
-	const clampedStart = Math.max(0, Math.min(start, textLength));
-	const clampedEnd = Math.max(clampedStart, Math.min(end, textLength));
-	return { start: clampedStart, end: clampedEnd };
-}
-
 export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandle, PakkiPostFormEmojiEditorProps>(({
 	value,
 	onChange,
@@ -135,6 +131,8 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	const failedEmojiUrlsRef = useRef<Set<string>>(new Set());
 	const lastSelectionStartRef = useRef(0);
 	const lastSelectionEndRef = useRef(0);
+	const collapsedSelectionOnBlurRef = useRef(false);
+	const isPointerSelectingRef = useRef(false);
 	const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
 	const applyingHistoryRef = useRef(false);
 	const dispatchingSyntheticInputRef = useRef(false);
@@ -169,20 +167,25 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		return active === el || (active != null && el.contains(active));
 	}, []);
 
-	const reconcileDomRef = useRef<(restoreSelection: boolean, overrideSelection?: EditorSelectionRange) => void>(() => {});
+	const reconcileDomRef = useRef<(restoreSelection: boolean, overrideSelection?: EditorSelectionRange) => boolean>(() => false);
 
 	const captureSelection = useCallback((): void => {
 		const el = editorElRef.current;
-		if (!el || typeof window === 'undefined') return;
+		if (!el || isComposingRef.current || typeof window === 'undefined') return;
 		const offsets = getDomSelectionOffsets(el, window.getSelection());
 		if (offsets) {
 			lastSelectionStartRef.current = offsets.start;
 			lastSelectionEndRef.current = offsets.end;
-			if (tokensRef.current?.tokens.some(token => token.type === 'mfm')) {
+			if (
+				isEditorFocused()
+				&& !isPointerSelectingRef.current
+				&& tokensRef.current?.tokens.some(token => token.type === 'mfm' || token.type === 'emoji')
+				&& serializeEditorDom(el) === currentTextRef.current.replace(/\r\n?/g, '\n')
+			) {
 				reconcileDomRef.current(true);
 			}
 		}
-	}, []);
+	}, [isEditorFocused]);
 
 	const getCurrentSelection = useCallback((): { start: number; end: number } => {
 		const el = editorElRef.current;
@@ -194,7 +197,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 				return offsets;
 			}
 		}
-		return clampSelection(
+		return clampEditorSelection(
 			lastSelectionStartRef.current,
 			lastSelectionEndRef.current,
 			currentTextRef.current.length,
@@ -207,7 +210,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 			const offsets = getDomSelectionOffsets(el, window.getSelection());
 			if (offsets) return offsets;
 		}
-		return clampSelection(
+		return clampEditorSelection(
 			lastSelectionStartRef.current,
 			lastSelectionEndRef.current,
 			currentTextRef.current.length,
@@ -217,7 +220,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	const applyDomSelection = useCallback((start: number, end: number): void => {
 		const el = editorElRef.current;
 		if (!el || typeof window === 'undefined') return;
-		const clamped = clampSelection(start, end, currentTextRef.current.length);
+		const clamped = clampEditorSelection(start, end, currentTextRef.current.length);
 		lastSelectionStartRef.current = clamped.start;
 		lastSelectionEndRef.current = clamped.end;
 
@@ -249,15 +252,17 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	const reconcileDom = useCallback((
 		restoreSelection: boolean,
 		overrideSelection?: { start: number; end: number },
-	): void => {
+	): boolean => {
 		const el = editorElRef.current;
-		if (!el || isComposingRef.current) return;
+		if (!el || isComposingRef.current) return false;
 
 		const text = currentTextRef.current;
 		if (tokensRef.current?.text !== text || tokensRef.current.hasEmoji !== hasRenderableEmoji) {
 			tokensRef.current = { text, hasEmoji: hasRenderableEmoji, tokens: tokenizePostFormText(text, hasRenderableEmoji) };
 		}
-		const selection = restoreSelection ? overrideSelection ?? getCurrentSelection() : null;
+		const selection = restoreSelection && !disabled && !readonly
+			? (overrideSelection ?? getCurrentSelection())
+			: null;
 		const changed = syncEditorDom(el, tokensRef.current.tokens, selection, resolveEmojiUrl, handleEmojiImageError);
 		const previous = portals.current;
 		if (changed || Array.from(previous.keys()).some(host => host.parentNode !== el)) {
@@ -276,7 +281,8 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		}
 		if (selection && (changed || overrideSelection)) applyDomSelection(selection.start, selection.end);
 		domSyncedStateRef.current = { text, reconcile: reconcileDom };
-	}, [applyDomSelection, getCurrentSelection, handleEmojiImageError, hasRenderableEmoji, resolveEmojiUrl]);
+		return changed;
+	}, [applyDomSelection, disabled, getCurrentSelection, handleEmojiImageError, hasRenderableEmoji, readonly, resolveEmojiUrl]);
 
 	reconcileDomRef.current = reconcileDom;
 
@@ -311,7 +317,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		options?: { dispatchInput?: boolean; coalesceHistory?: boolean },
 	): void => {
 		const prevText = currentTextRef.current;
-		const clamped = clampSelection(start, end, prevText.length);
+		const clamped = clampEditorSelection(start, end, prevText.length);
 		const nextText = prevText.slice(0, clamped.start) + inserted + prevText.slice(clamped.end);
 		const nextCaret = clamped.start + inserted.length;
 
@@ -362,7 +368,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 
 		const raw = serializeEditorDom(el);
 		const sel = getDomSelectionOffsets(el, window.getSelection())
-			?? clampSelection(lastSelectionStartRef.current, lastSelectionEndRef.current, raw.length);
+			?? clampEditorSelection(lastSelectionStartRef.current, lastSelectionEndRef.current, raw.length);
 		const nextText = normalizeTypedMfmSpaces(raw, sel.end, input);
 		lastSelectionStartRef.current = sel.start;
 		lastSelectionEndRef.current = sel.end;
@@ -443,7 +449,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 			});
 			pendingSelectionRef.current = null;
 			currentTextRef.current = value;
-			const clamped = clampSelection(targetSel.start, targetSel.end, value.length);
+			const clamped = clampEditorSelection(targetSel.start, targetSel.end, value.length);
 			lastSelectionStartRef.current = clamped.start;
 			lastSelectionEndRef.current = clamped.end;
 			if (hasPending || focused) {
@@ -485,9 +491,18 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 				captureSelection();
 			}
 		};
+		const clearPointerSelecting = () => {
+			isPointerSelectingRef.current = false;
+		};
 		window.document.addEventListener('selectionchange', onSelectionChange);
+		window.addEventListener('mouseup', clearPointerSelecting, true);
+		window.addEventListener('pointerup', clearPointerSelecting, true);
+		window.addEventListener('pointercancel', clearPointerSelecting, true);
 		return () => {
 			window.document.removeEventListener('selectionchange', onSelectionChange);
+			window.removeEventListener('mouseup', clearPointerSelecting, true);
+			window.removeEventListener('pointerup', clearPointerSelecting, true);
+			window.removeEventListener('pointercancel', clearPointerSelecting, true);
 		};
 	}, [captureSelection, isEditorFocused]);
 
@@ -498,10 +513,11 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 
 	const setSelectionRange = useCallback((start: number, end: number): void => {
 		ensureDomSynced();
+		collapsedSelectionOnBlurRef.current = false;
 		if (start > currentTextRef.current.length || end > currentTextRef.current.length) {
 			pendingSelectionRef.current = { start, end };
 		}
-		const clamped = clampSelection(start, end, currentTextRef.current.length);
+		const clamped = clampEditorSelection(start, end, currentTextRef.current.length);
 		lastSelectionStartRef.current = clamped.start;
 		lastSelectionEndRef.current = clamped.end;
 		historyRef.current.push({ text: currentTextRef.current, start: clamped.start, end: clamped.end });
@@ -513,6 +529,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	const insertText = useCallback((inserted: string): void => {
 		if (disabled || readonly) return;
 		ensureDomSynced();
+		collapsedSelectionOnBlurRef.current = false;
 		const sel = getCurrentSelection();
 		const normalized = inserted.replace(/\r\n?/g, '\n');
 		const nextCaret = sel.start + normalized.length;
@@ -605,22 +622,28 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		};
 	}, [handleInput]);
 
-	const editFormat = (ev: ReactMouseEvent<HTMLDivElement>) => {
+	const editInlineToken = (ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (disabled || readonly || isComposingRef.current) return;
-		const host = (ev.target as Element).closest<HTMLElement>('[data-pakki-editor-mfm]');
+		const target = ev.target instanceof Element ? ev.target : null;
+		const host = target?.closest<HTMLElement>('[data-pakki-editor-mfm], img[data-emoji]');
 		if (!host || host.parentElement !== ev.currentTarget) return;
+		const mfmRaw = host.dataset.pakkiEditorMfm;
+		const emojiRaw = host.tagName === 'IMG' ? host.dataset.emoji : undefined;
+		if (!mfmRaw && !emojiRaw) return;
 		ev.preventDefault();
 		ev.stopPropagation();
+		isPointerSelectingRef.current = false;
+		collapsedSelectionOnBlurRef.current = false;
 		const offset = getEditorNodeOffset(ev.currentTarget, host);
 		if (offset == null) return;
-		const caret = offset + getMfmEditOffset(host.dataset.pakkiEditorMfm!);
+		const caret = offset + (mfmRaw ? getMfmEditOffset(mfmRaw) : getEmojiEditOffset(emojiRaw!));
 		focus({ preventScroll: true });
 		setSelectionRange(caret, caret);
 	};
 
 	const handleKeyDown = useCallback((ev: ReactKeyboardEvent<HTMLDivElement>): void => {
 		if (disabled) return;
-		if (!readonly && !ev.nativeEvent.isComposing && !isComposingRef.current) {
+		if (!readonly && !ev.nativeEvent.isComposing && ev.nativeEvent.keyCode !== 229 && !isComposingRef.current) {
 			const mod = ev.ctrlKey || ev.metaKey;
 			if (!mod && !ev.altKey && !ev.shiftKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
 				const sel = getCurrentSelection();
@@ -740,19 +763,54 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		style,
 		onKeyDown: handleKeyDown,
 		onKeyUp: handleKeyUp,
-		onMouseUp: captureSelection,
-		onFocus: (ev) => {
+		onMouseUp: () => {
+			isPointerSelectingRef.current = false;
 			captureSelection();
+		},
+		onFocus: (ev) => {
+			if (collapsedSelectionOnBlurRef.current) {
+				collapsedSelectionOnBlurRef.current = false;
+				reconcileDom(true, {
+					start: lastSelectionStartRef.current,
+					end: lastSelectionEndRef.current,
+				});
+			} else {
+				captureSelection();
+			}
 			onFocus?.(ev);
 		},
 		onBlur: () => {
-			getCurrentSelection();
+			isPointerSelectingRef.current = false;
+			const el = editorElRef.current;
+			if (el && !isComposingRef.current && typeof window !== 'undefined') {
+				const selection = window.getSelection();
+				const offsets = getDomSelectionOffsets(el, selection);
+				if (offsets) {
+					lastSelectionStartRef.current = offsets.start;
+					lastSelectionEndRef.current = offsets.end;
+				}
+				const hadRangeInEditor = Boolean(
+					selection
+					&& selection.rangeCount > 0
+					&& el.contains(selection.getRangeAt(0).startContainer),
+				);
+				const changed = reconcileDom(false);
+				collapsedSelectionOnBlurRef.current = changed && hadRangeInEditor;
+				return;
+			}
 			reconcileDom(false);
 		},
 		onMouseDown: (ev) => {
-			if ((ev.target as Element).closest('[data-pakki-editor-mfm]')) ev.preventDefault();
+			collapsedSelectionOnBlurRef.current = false;
+			const target = ev.target instanceof Element ? ev.target : null;
+			if (!disabled && !readonly && !isComposingRef.current && target?.closest('[data-pakki-editor-mfm], img[data-emoji]')) {
+				isPointerSelectingRef.current = false;
+				ev.preventDefault();
+				return;
+			}
+			isPointerSelectingRef.current = ev.button === 0 && (ev.buttons & 1) === 1;
 		},
-		onClickCapture: editFormat,
+		onClickCapture: editInlineToken,
 		onCopy: handleCopy,
 		onCut: handleCut,
 		onPaste: handlePaste,

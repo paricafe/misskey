@@ -36,10 +36,12 @@ import {
 	PakkiPostFormTextCounter,
 	PakkiVisibilityPicker,
 	applyAutocompleteCompletion,
+	getDomSelectionOffsets,
 	pakkiPost,
 	parseAutocompleteTrigger,
 	resetPakkiPostFormRuntimeForTest,
 	resetPakkiPostFormsForTest,
+	resolveDomPositionFromOffset,
 	serializeEditorDom,
 	setPakkiPostFormRuntime,
 	tokenizePostFormText,
@@ -1583,6 +1585,266 @@ describe('Pakki Composer suite', () => {
 			expect(editorRef.current?.value).toBe('hi @alice@example.com ');
 			expect(editorRef.current?.selectionStart).toBe(22);
 			expect(editorRef.current?.selectionEnd).toBe(22);
+		});
+
+		it('expands only the clicked adjacent emoji, keeps copy and submit text exact, and collapses on exit or blur', async () => {
+			vi.useFakeTimers();
+			setPakkiEmojiPickerRuntime({
+				customEmojis: [
+					{ name: 'blobcat', url: 'https://example.com/emoji/blobcat.png', category: 'Custom', aliases: ['cat'] },
+					{ name: 'party_parrot', url: 'https://example.com/emoji/party_parrot.png', category: 'Custom', aliases: ['party'] },
+				],
+			});
+			const initialText = ':blobcat::party_parrot:';
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: { renderEmojiInPostForm: true } }, h(PakkiPostForm, { initialText })));
+			});
+
+			const el = hostContainer.querySelector<HTMLDivElement>('[data-testid="post-form-text"]')!;
+			const initialImgs = Array.from(el.querySelectorAll<HTMLImageElement>('img[data-emoji]'));
+			expect(initialImgs).toHaveLength(2);
+			const firstImg = initialImgs[0]!;
+			const secondImg = initialImgs[1]!;
+
+			await act(async () => {
+				firstImg.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(firstImg);
+			});
+
+			expect(window.document.activeElement).toBe(el);
+			expect(window.document.querySelector('[data-pakki-autocomplete]')).toBeNull();
+			const afterFirstClickImgs = Array.from(el.querySelectorAll<HTMLImageElement>('img[data-emoji]'));
+			expect(afterFirstClickImgs).toHaveLength(1);
+			expect(afterFirstClickImgs[0]).toBe(secondImg);
+			expect(el.textContent).toBe(':blobcat:');
+			expect(serializeEditorDom(el)).toBe(initialText);
+			expect(getDomSelectionOffsets(el, window.getSelection())).toEqual({
+				start: ':blobcat'.length,
+				end: ':blobcat'.length,
+			});
+
+			const selectAll = window.document.createRange();
+			selectAll.selectNodeContents(el);
+			const selection = window.getSelection()!;
+			selection.removeAllRanges();
+			selection.addRange(selectAll);
+			const setData = vi.fn();
+			const copy = new window.Event('copy', { bubbles: true, cancelable: true });
+			Object.defineProperty(copy, 'clipboardData', { value: { setData } });
+			el.dispatchEvent(copy);
+			expect(setData).toHaveBeenCalledWith('text/plain', initialText);
+
+			await act(async () => {
+				secondImg.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(secondImg);
+			});
+			expect(el.querySelectorAll('img[data-emoji]')).toHaveLength(1);
+			expect(el.querySelector('img[data-emoji=":blobcat:"]')).not.toBeNull();
+			expect(el.textContent).toBe(':party_parrot:');
+			expect(getDomSelectionOffsets(el, window.getSelection())).toEqual({
+				start: ':blobcat::party_parrot'.length,
+				end: ':blobcat::party_parrot'.length,
+			});
+
+			const collapsedPos = resolveDomPositionFromOffset(el, ':blobcat:'.length);
+			const boundaryRange = window.document.createRange();
+			boundaryRange.setStart(collapsedPos.node, collapsedPos.offset);
+			boundaryRange.setEnd(collapsedPos.node, collapsedPos.offset);
+			await act(async () => {
+				selection.removeAllRanges();
+				selection.addRange(boundaryRange);
+				window.document.dispatchEvent(new window.Event('selectionchange'));
+			});
+			expect(el.querySelectorAll('img[data-emoji]')).toHaveLength(2);
+
+			const reExpanded = el.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]')!;
+			await act(async () => {
+				reExpanded.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(reExpanded);
+			});
+			expect(el.querySelectorAll('img[data-emoji]')).toHaveLength(1);
+			await act(async () => { el.blur(); });
+			expect(el.querySelectorAll('img[data-emoji]')).toHaveLength(2);
+
+			await act(async () => { clickElement(hostContainer.querySelector('[data-testid="post-form-submit"]')!); });
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith('notes/create', expect.objectContaining({ text: initialText }), undefined);
+		});
+
+		it('collapses expanded emoji on ArrowLeft, ArrowRight, outer range selection, and restores caret on blur then focus', async () => {
+			const editorRef = createRef<PakkiPostFormEmojiEditorHandle>();
+			const value = 'a :blobcat: b';
+			await act(async () => {
+				root.render(h(PakkiPostFormEmojiEditor, { ref: editorRef, value }));
+			});
+
+			const el = editorRef.current!.element!;
+			const img = () => el.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]');
+			const setCaret = async (start: number, end = start) => {
+				const sp = resolveDomPositionFromOffset(el, start);
+				const ep = resolveDomPositionFromOffset(el, end);
+				const r = window.document.createRange();
+				r.setStart(sp.node, sp.offset);
+				r.setEnd(ep.node, ep.offset);
+				await act(async () => {
+					const s = window.getSelection()!;
+					s.removeAllRanges();
+					s.addRange(r);
+					window.document.dispatchEvent(new window.Event('selectionchange'));
+				});
+			};
+
+			await act(async () => {
+				img()!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(img()!);
+			});
+			expect(img()).toBeNull();
+			await act(async () => {
+				el.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+			});
+			await setCaret('a :blobcat:'.length);
+			await act(async () => {
+				el.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }));
+			});
+			expect(img()).not.toBeNull();
+
+			await act(async () => {
+				img()!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(img()!);
+			});
+			expect(img()).toBeNull();
+			await act(async () => {
+				el.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+			});
+			await setCaret(2);
+			await act(async () => {
+				el.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true }));
+			});
+			expect(img()).not.toBeNull();
+
+			await act(async () => {
+				img()!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(img()!);
+			});
+			expect(img()).toBeNull();
+			await setCaret(0, value.length);
+			expect(img()).not.toBeNull();
+
+			await act(async () => {
+				img()!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(img()!);
+			});
+			expect(img()).toBeNull();
+			await act(async () => { el.blur(); });
+			expect(img()).not.toBeNull();
+			await act(async () => { el.focus(); });
+			expect(img()).toBeNull();
+			expect(editorRef.current?.selectionStart).toBe('a :blobcat'.length);
+		});
+
+		it('re-renders edited valid custom emoji, preserves invalid plain text, and protects IME composition inside shortcode', async () => {
+			setPakkiEmojiPickerRuntime({
+				customEmojis: [
+					{ name: 'blobcat', url: 'https://example.com/emoji/blobcat.png', category: 'Custom', aliases: ['cat'] },
+					{ name: 'party_parrot', url: 'https://example.com/emoji/party_parrot.png', category: 'Custom', aliases: ['party'] },
+				],
+			});
+			const editorRef = createRef<PakkiPostFormEmojiEditorHandle>();
+			const onChange = vi.fn();
+			await act(async () => {
+				root.render(h(PakkiPostFormEmojiEditor, { ref: editorRef, value: ':blobcat:', onChange }));
+			});
+
+			const el = editorRef.current!.element!;
+			await act(async () => {
+				const img = el.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]')!;
+				img.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(img);
+			});
+
+			await act(async () => {
+				(el.firstChild as Text).data = ':party_parrot:';
+				window.getSelection()!.collapse(el.firstChild, ':party_parrot'.length);
+				el.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText', data: 't' }));
+			});
+			expect(onChange).toHaveBeenLastCalledWith(':party_parrot:');
+			expect(el.querySelectorAll('img[data-emoji]')).toHaveLength(0);
+
+			await act(async () => { el.blur(); });
+			expect(el.querySelector('img[data-emoji=":party_parrot:"]')).not.toBeNull();
+
+			await act(async () => {
+				const img = el.querySelector<HTMLImageElement>('img[data-emoji=":party_parrot:"]')!;
+				img.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(img);
+			});
+
+			await act(async () => {
+				el.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }));
+				window.getSelection()!.collapse(el.firstChild, ':party_parrot:'.length);
+				window.document.dispatchEvent(new window.Event('selectionchange'));
+				el.dispatchEvent(new window.InputEvent('input', { bubbles: true, isComposing: true }));
+			});
+			expect(el.querySelectorAll('img[data-emoji]')).toHaveLength(0);
+
+			await act(async () => {
+				el.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true, data: '' }));
+			});
+			expect(el.querySelector('img[data-emoji=":party_parrot:"]')).not.toBeNull();
+
+			await act(async () => {
+				const img = el.querySelector<HTMLImageElement>('img[data-emoji=":party_parrot:"]')!;
+				img.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(img);
+			});
+			await act(async () => {
+				(el.firstChild as Text).data = 'invalid_code';
+				window.getSelection()!.collapse(el.firstChild, 4);
+				el.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+				el.blur();
+			});
+			expect(onChange).toHaveBeenLastCalledWith('invalid_code');
+			expect(el.querySelectorAll('img[data-emoji]')).toHaveLength(0);
+			expect(el.textContent).toBe('invalid_code');
+		});
+
+		it('collaborates with emoji autocomplete inside PakkiPostFormDialog without leaving a dangling colon', async () => {
+			setPakkiEmojiPickerRuntime({
+				customEmojis: [
+					{ name: 'blobcat', url: 'https://example.com/emoji/blobcat.png', category: 'Custom', aliases: ['cat'] },
+					{ name: 'party_parrot', url: 'https://example.com/emoji/party_parrot.png', category: 'Custom', aliases: ['party'] },
+				],
+			});
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, {
+					value: { renderEmojiInPostForm: true, emojiAutoSpacing: false },
+				}, h(PakkiPostFormDialog, { initialText: ':blobcat::blobcat:' })));
+			});
+
+			const el = window.document.querySelector<HTMLDivElement>('[data-testid="post-form-text"]')!;
+			const firstImg = el.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]')!;
+			await act(async () => {
+				firstImg.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(firstImg);
+			});
+			expect(window.document.querySelector('[data-pakki-autocomplete]')).toBeNull();
+
+			await act(async () => {
+				(el.firstChild as Text).data = ':part:';
+				window.getSelection()!.collapse(el.firstChild, ':part'.length);
+				el.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText', data: 't' }));
+			});
+			const option = Array.from(window.document.querySelectorAll<HTMLElement>('[data-pakki-autocomplete="emoji"] [role="option"]'))
+				.find(item => item.textContent?.includes('party_parrot'));
+			expect(option).toBeDefined();
+
+			await act(async () => {
+				option!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(option!);
+			});
+			expect(serializeEditorDom(el)).toBe(':party_parrot::blobcat:');
+			const imgs = Array.from(el.querySelectorAll<HTMLImageElement>('img[data-emoji]'));
+			expect(imgs.map(item => item.getAttribute('data-emoji'))).toEqual([':party_parrot:', ':blobcat:']);
 		});
 	});
 

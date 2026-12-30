@@ -104,7 +104,7 @@ function bindTouchWebKitFocusGuard(
 	const start = (ev: TouchEvent) => {
 		cancel();
 		if (ev.touches.length !== 1 || !(ev.target instanceof Element)) return;
-		if (ev.target.closest('[data-pakki-editor-mfm], [contenteditable="false"], a, button, [role="button"], select, summary')) return;
+		if (ev.target.closest('[data-pakki-editor-mfm], img[data-emoji], [contenteditable="false"], a, button, [role="button"], select, summary')) return;
 		const field = findEditableField(ev.target, surface);
 		if (!field) return;
 		const { clientX: x, clientY: y } = ev.touches[0];

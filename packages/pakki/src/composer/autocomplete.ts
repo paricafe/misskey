@@ -5,6 +5,7 @@
 
 import { emojilist, getEmojiName, searchExactUnicodeEmojis } from '@@/js/emojilist.js';
 import { MFM_PARAMS, MFM_TAGS } from '@@/js/const.js';
+import { consumeClosingEmojiTail } from '@@/js/post-form-emoji-editor.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { searchPakkiEmojis } from '../emoji/emoji-catalog.js';
@@ -247,11 +248,12 @@ export function applyAutocompleteCompletion(
 		const emoji = completion.value as string;
 		const colonIndex = before.lastIndexOf(':');
 		const trimmedBefore = colonIndex >= 0 ? before.substring(0, colonIndex) : before;
+		const remainingAfter = consumeClosingEmojiTail(after);
 		const autoSpacing = options?.emojiAutoSpacing ?? true;
 		if (autoSpacing) {
 			const needSpaceBefore = trimmedBefore.length > 0 && !trimmedBefore.endsWith(' ');
-			const needSpaceAfter = !after.startsWith(' ');
-			const nextText = `${trimmedBefore}${needSpaceBefore ? ' ' : ''}${emoji}${needSpaceAfter ? ' ' : ''}${after}`;
+			const needSpaceAfter = !remainingAfter.startsWith(' ');
+			const nextText = `${trimmedBefore}${needSpaceBefore ? ' ' : ''}${emoji}${needSpaceAfter ? ' ' : ''}${remainingAfter}`;
 			const caret = trimmedBefore.length
 				+ (needSpaceBefore ? 1 : 0)
 				+ emoji.length
@@ -259,7 +261,7 @@ export function applyAutocompleteCompletion(
 			return { text: nextText, caret };
 		}
 		return {
-			text: `${trimmedBefore}${emoji}${after}`,
+			text: `${trimmedBefore}${emoji}${remainingAfter}`,
 			caret: trimmedBefore.length + emoji.length,
 		};
 	}

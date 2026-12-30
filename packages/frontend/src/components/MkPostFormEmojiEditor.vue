@@ -23,9 +23,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@input="onInput"
 	@keydown="onKeydown"
 	@keyup="onKeyup"
-	@mouseup="captureSelection"
-	@focus="captureSelection"
-	@blur="captureSelection"
+	@mousedown="onMouseDown"
+	@mouseup="onMouseUp"
+	@click.capture="onClickCapture"
+	@focus="onFocus"
+	@blur="onBlur"
 	@copy="onCopy"
 	@cut="onCut"
 	@paste="onPaste"
@@ -41,7 +43,7 @@ export type PostFormEmojiEditorHandle = {
 	readonly value: string;
 	readonly selectionStart: number;
 	readonly selectionEnd: number;
-	focus: () => void;
+	focus: (options?: FocusOptions) => void;
 	setSelectionRange: (start: number, end: number) => void;
 	insertText: (text: string) => void;
 	getCaretClientRect: () => { x: number; y: number } | null;
@@ -56,13 +58,16 @@ import { getProxiedImageUrl, getStaticImageUrl } from '@/utility/media-proxy.js'
 import { prefer } from '@/preferences.js';
 import {
 	EditorHistory,
-	buildEditorFragment,
-	domMatchesTokens,
+	clampEditorSelection,
 	getDomSelectionOffsets,
+	getEditorNodeOffset,
+	getEmojiEditOffset,
 	resolveDomPositionFromOffset,
 	serializeEditorDom,
+	syncEditorDom,
 	tokenizePostFormText,
 } from '@/utility/post-form-emoji-editor.js';
+import type { EditorSelectionRange, EditorToken } from '@/utility/post-form-emoji-editor.js';
 
 const model = defineModel<string>({ required: true });
 
@@ -93,6 +98,9 @@ const isEmpty = computed(() => currentText.value === '' && !isComposing.value);
 
 let lastSelectionStart = 0;
 let lastSelectionEnd = 0;
+let cachedTokens: { text: string; tokens: EditorToken[] } | null = null;
+let collapsedSelectionOnBlur = false;
+let isPointerSelecting = false;
 let applyingHistory = false;
 let dispatchingSyntheticInput = false;
 let canCoalesceNextInput = true;
@@ -136,10 +144,14 @@ function hasRenderableEmoji(name: string): boolean {
 	return resolveEmojiUrl(name) != null;
 }
 
-function clampSelection(start: number, end: number, textLength: number): { start: number; end: number } {
-	const clampedStart = Math.max(0, Math.min(start, textLength));
-	const clampedEnd = Math.max(clampedStart, Math.min(end, textLength));
-	return { start: clampedStart, end: clampedEnd };
+function getTokens(): EditorToken[] {
+	if (cachedTokens?.text !== currentText.value) {
+		cachedTokens = {
+			text: currentText.value,
+			tokens: tokenizePostFormText(currentText.value, hasRenderableEmoji),
+		};
+	}
+	return cachedTokens.tokens;
 }
 
 function isEditorFocused(): boolean {
@@ -151,15 +163,23 @@ function isEditorFocused(): boolean {
 
 function captureSelection(): void {
 	const el = editorEl.value;
-	if (!el) return;
+	if (!el || isComposing.value) return;
 	const offsets = getDomSelectionOffsets(el, window.getSelection());
 	if (offsets) {
 		lastSelectionStart = offsets.start;
 		lastSelectionEnd = offsets.end;
+		if (
+			isEditorFocused()
+			&& !isPointerSelecting
+			&& getTokens().some(token => token.type === 'emoji')
+			&& serializeEditorDom(el) === currentText.value.replace(/\r\n?/g, '\n')
+		) {
+			reconcileDom(true);
+		}
 	}
 }
 
-function getCurrentSelection(): { start: number; end: number } {
+function getCurrentSelection(): EditorSelectionRange {
 	const el = editorEl.value;
 	if (el && isEditorFocused()) {
 		const offsets = getDomSelectionOffsets(el, window.getSelection());
@@ -169,10 +189,10 @@ function getCurrentSelection(): { start: number; end: number } {
 			return offsets;
 		}
 	}
-	return clampSelection(lastSelectionStart, lastSelectionEnd, currentText.value.length);
+	return clampEditorSelection(lastSelectionStart, lastSelectionEnd, currentText.value.length);
 }
 
-function getLiveOrSavedSelection(): { start: number; end: number } {
+function getLiveOrSavedSelection(): EditorSelectionRange {
 	const el = editorEl.value;
 	if (el) {
 		const offsets = getDomSelectionOffsets(el, window.getSelection());
@@ -180,7 +200,7 @@ function getLiveOrSavedSelection(): { start: number; end: number } {
 			return offsets;
 		}
 	}
-	return clampSelection(lastSelectionStart, lastSelectionEnd, currentText.value.length);
+	return clampEditorSelection(lastSelectionStart, lastSelectionEnd, currentText.value.length);
 }
 
 function dispatchSyntheticInput(): void {
@@ -197,7 +217,7 @@ function dispatchSyntheticInput(): void {
 function applyDomSelection(start: number, end: number): void {
 	const el = editorEl.value;
 	if (!el) return;
-	const clamped = clampSelection(start, end, currentText.value.length);
+	const clamped = clampEditorSelection(start, end, currentText.value.length);
 	lastSelectionStart = clamped.start;
 	lastSelectionEnd = clamped.end;
 
@@ -216,38 +236,35 @@ function applyDomSelection(start: number, end: number): void {
 	selection.addRange(range);
 }
 
-function handleEmojiImageError(_name: string, url: string): void {
+function handleEmojiImageError(_emojiName: string, url: string): void {
 	if (failedEmojiUrls.has(url)) return;
 	failedEmojiUrls.add(url);
+	cachedTokens = null;
 	if (!isComposing.value) {
 		reconcileDom(isEditorFocused());
 	}
 }
 
-function reconcileDom(restoreSelection: boolean, overrideSelection?: { start: number; end: number }): void {
+function reconcileDom(restoreSelection: boolean, overrideSelection?: EditorSelectionRange): boolean {
 	const el = editorEl.value;
-	if (!el || isComposing.value) return;
+	if (!el || isComposing.value) return false;
 
-	const tokens = tokenizePostFormText(currentText.value, hasRenderableEmoji);
-	if (domMatchesTokens(el, tokens, resolveEmojiUrl)) {
-		if (overrideSelection && restoreSelection) {
-			applyDomSelection(overrideSelection.start, overrideSelection.end);
-		}
-		return;
-	}
-
-	const savedSelection = overrideSelection ?? (restoreSelection ? getCurrentSelection() : null);
-	const fragment = buildEditorFragment(
-		el.ownerDocument,
+	const tokens = getTokens();
+	const activeSelection = restoreSelection && !props.disabled && !props.readonly
+		? (overrideSelection ?? getCurrentSelection())
+		: null;
+	const changed = syncEditorDom(
+		el,
 		tokens,
+		activeSelection,
 		resolveEmojiUrl,
 		handleEmojiImageError,
 	);
-	el.replaceChildren(fragment);
 
-	if (savedSelection && restoreSelection) {
-		applyDomSelection(savedSelection.start, savedSelection.end);
+	if (activeSelection && (changed || overrideSelection)) {
+		applyDomSelection(activeSelection.start, activeSelection.end);
 	}
+	return changed;
 }
 
 function ensureDomSynced(): void {
@@ -265,7 +282,7 @@ function commitLocalText(nextText: string): void {
 
 function replaceTextRange(start: number, end: number, inserted: string, options?: { dispatchInput?: boolean; coalesceHistory?: boolean }): void {
 	const prevText = currentText.value;
-	const clamped = clampSelection(start, end, prevText.length);
+	const clamped = clampEditorSelection(start, end, prevText.length);
 	const nextText = prevText.slice(0, clamped.start) + inserted + prevText.slice(clamped.end);
 	const nextCaret = clamped.start + inserted.length;
 
@@ -351,7 +368,7 @@ function syncFromDomInput(coalesceHistory: boolean): void {
 	if (!el || isComposing.value) return;
 
 	const nextText = serializeEditorDom(el);
-	const sel = getDomSelectionOffsets(el, window.getSelection()) ?? clampSelection(lastSelectionStart, lastSelectionEnd, nextText.length);
+	const sel = getDomSelectionOffsets(el, window.getSelection()) ?? clampEditorSelection(lastSelectionStart, lastSelectionEnd, nextText.length);
 	lastSelectionStart = sel.start;
 	lastSelectionEnd = sel.end;
 
@@ -376,7 +393,7 @@ function onInput(): void {
 
 function onKeydown(ev: KeyboardEvent): void {
 	if (props.disabled) return;
-	if (!props.readonly && !ev.isComposing && !isComposing.value) {
+	if (!props.readonly && !ev.isComposing && ev.keyCode !== 229 && !isComposing.value) {
 		const mod = ev.ctrlKey || ev.metaKey;
 		if (mod && !ev.altKey) {
 			const key = ev.key.toLowerCase();
@@ -457,6 +474,72 @@ function onCompositionEnd(ev: CompositionEvent): void {
 	dispatchSyntheticInput();
 }
 
+function onMouseDown(ev: MouseEvent): void {
+	collapsedSelectionOnBlur = false;
+	const target = ev.target instanceof Element ? ev.target : null;
+	if (!props.disabled && !props.readonly && !isComposing.value && target?.closest('img[data-emoji]')) {
+		isPointerSelecting = false;
+		ev.preventDefault();
+		return;
+	}
+	isPointerSelecting = ev.button === 0 && (ev.buttons & 1) === 1;
+}
+
+function onMouseUp(): void {
+	isPointerSelecting = false;
+	captureSelection();
+}
+
+function onClickCapture(ev: MouseEvent): void {
+	if (props.disabled || props.readonly || isComposing.value) return;
+	const el = editorEl.value;
+	if (!el) return;
+	const target = ev.target instanceof Element ? ev.target : null;
+	const img = target?.closest<HTMLImageElement>('img[data-emoji]');
+	if (!img || img.parentElement !== el || !img.dataset.emoji) return;
+	ev.preventDefault();
+	ev.stopPropagation();
+	isPointerSelecting = false;
+	collapsedSelectionOnBlur = false;
+	const offset = getEditorNodeOffset(el, img);
+	if (offset == null) return;
+	const caret = offset + getEmojiEditOffset(img.dataset.emoji);
+	el.focus({ preventScroll: true });
+	setSelectionRange(caret, caret);
+}
+
+function onFocus(): void {
+	if (collapsedSelectionOnBlur) {
+		collapsedSelectionOnBlur = false;
+		reconcileDom(true, { start: lastSelectionStart, end: lastSelectionEnd });
+		return;
+	}
+	captureSelection();
+}
+
+function onBlur(): void {
+	isPointerSelecting = false;
+	const el = editorEl.value;
+	if (!el || isComposing.value) return;
+	const selection = window.getSelection();
+	const offsets = getDomSelectionOffsets(el, selection);
+	if (offsets) {
+		lastSelectionStart = offsets.start;
+		lastSelectionEnd = offsets.end;
+	}
+	const hadRangeInEditor = Boolean(
+		selection
+		&& selection.rangeCount > 0
+		&& el.contains(selection.getRangeAt(0).startContainer),
+	);
+	const changed = reconcileDom(false);
+	collapsedSelectionOnBlur = changed && hadRangeInEditor;
+}
+
+function clearPointerSelecting(): void {
+	isPointerSelecting = false;
+}
+
 function onDocumentSelectionChange(): void {
 	if (isEditorFocused()) {
 		captureSelection();
@@ -467,7 +550,7 @@ watch(model, (nextVal) => {
 	if (nextVal === currentText.value) return;
 	const prevVal = currentText.value;
 	currentText.value = nextVal;
-	const clamped = clampSelection(lastSelectionStart, lastSelectionEnd, nextVal.length);
+	const clamped = clampEditorSelection(lastSelectionStart, lastSelectionEnd, nextVal.length);
 	lastSelectionStart = clamped.start;
 	lastSelectionEnd = clamped.end;
 
@@ -479,49 +562,66 @@ watch(model, (nextVal) => {
 
 watch(customEmojis, () => {
 	failedEmojiUrls.clear();
+	cachedTokens = null;
 	reconcileDom(isEditorFocused());
 });
 
 watch(prefer.r.disableShowingAnimatedImages, () => {
 	failedEmojiUrls.clear();
+	cachedTokens = null;
 	reconcileDom(isEditorFocused());
+});
+
+watch(() => props.disabled || props.readonly, (inactive) => {
+	if (inactive) {
+		isPointerSelecting = false;
+		reconcileDom(false);
+	}
 });
 
 onMounted(() => {
 	reconcileDom(false);
 	window.document.addEventListener('selectionchange', onDocumentSelectionChange);
+	window.addEventListener('mouseup', clearPointerSelecting, true);
+	window.addEventListener('pointerup', clearPointerSelecting, true);
+	window.addEventListener('pointercancel', clearPointerSelecting, true);
 });
 
 onBeforeUnmount(() => {
 	window.document.removeEventListener('selectionchange', onDocumentSelectionChange);
+	window.removeEventListener('mouseup', clearPointerSelecting, true);
+	window.removeEventListener('pointerup', clearPointerSelecting, true);
+	window.removeEventListener('pointercancel', clearPointerSelecting, true);
 });
 
-function focus(): void {
+function focus(options?: FocusOptions): void {
 	if (props.disabled) return;
-	editorEl.value?.focus();
+	editorEl.value?.focus(options ?? { preventScroll: true });
 }
 
 function setSelectionRange(start: number, end: number): void {
 	ensureDomSynced();
-	const clamped = clampSelection(start, end, currentText.value.length);
+	collapsedSelectionOnBlur = false;
+	const clamped = clampEditorSelection(start, end, currentText.value.length);
 	lastSelectionStart = clamped.start;
 	lastSelectionEnd = clamped.end;
 	history.push({ text: currentText.value, start: clamped.start, end: clamped.end });
 	if (editorEl.value && isEditorFocused()) {
-		applyDomSelection(clamped.start, clamped.end);
+		reconcileDom(true, clamped);
 	}
 }
 
 function insertText(inserted: string): void {
 	if (props.disabled || props.readonly) return;
 	ensureDomSynced();
+	collapsedSelectionOnBlur = false;
 	const sel = getCurrentSelection();
 	const normalized = inserted.replace(/\r\n?/g, '\n');
 	const nextCaret = sel.start + normalized.length;
 	replaceTextRange(sel.start, sel.end, normalized, { dispatchInput: true });
-	editorEl.value?.focus();
+	editorEl.value?.focus({ preventScroll: true });
 	if (editorEl.value && isEditorFocused()) {
-		applyDomSelection(nextCaret, nextCaret);
+		reconcileDom(true, { start: nextCaret, end: nextCaret });
 	}
 }
 
@@ -624,6 +724,7 @@ defineExpose<PostFormEmojiEditorHandle>({
 		vertical-align: -0.25em;
 		margin: 0 0.05em;
 		object-fit: contain;
+		cursor: pointer;
 		-webkit-user-drag: none;
 	}
 }

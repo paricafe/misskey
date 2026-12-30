@@ -10,8 +10,11 @@ import type * as Misskey from 'misskey-js';
 import {
 	EditorHistory,
 	buildEditorFragment,
+	consumeClosingEmojiTail,
 	domMatchesTokens,
 	getDomSelectionOffsets,
+	getEmojiEditOffset,
+	isInlineTokenExpanded,
 	resolveDomPositionFromOffset,
 	serializeEditorDom,
 	tokenizePostFormText,
@@ -33,7 +36,7 @@ const { me, emojiPickerShowMock, popupMock, selectUserMock } = vi.hoisted(() => 
 		isSilenced: false,
 	},
 	emojiPickerShowMock: vi.fn(),
-	popupMock: vi.fn(() => ({ dispose: vi.fn() })),
+	popupMock: vi.fn((_comp: unknown, _props: unknown, _events?: { done?: (res: { type: 'emoji'; value: string }) => void }) => ({ dispose: vi.fn() })),
 	selectUserMock: vi.fn(),
 }));
 
@@ -212,6 +215,38 @@ describe('post-form-emoji-editor utilities', () => {
 		selectAllAfterBackspace.push({ text: '', start: 0, end: 0 }, { coalesce: true, now: 1200 });
 		expect(selectAllAfterBackspace.undo()).toEqual({ text: 'ab', start: 2, end: 2 });
 		expect(selectAllAfterBackspace.undo()).toEqual({ text: 'abc', start: 3, end: 3 });
+	});
+
+	test('evaluates inline token expansion boundaries, edit offsets, and closing emoji tail consumption', () => {
+		const token = { start: 0, end: 5 };
+		expect(isInlineTokenExpanded(token, null)).toBe(false);
+		expect(isInlineTokenExpanded(token, { start: 0, end: 0 })).toBe(false);
+		expect(isInlineTokenExpanded(token, { start: 1, end: 1 })).toBe(true);
+		expect(isInlineTokenExpanded(token, { start: 4, end: 4 })).toBe(true);
+		expect(isInlineTokenExpanded(token, { start: 5, end: 5 })).toBe(false);
+		expect(isInlineTokenExpanded(token, { start: 2, end: 8 })).toBe(true);
+		expect(isInlineTokenExpanded(token, { start: 0, end: 10 })).toBe(false);
+
+		const secondToken = { start: 5, end: 10 };
+		expect(isInlineTokenExpanded(token, { start: 4, end: 4 })).toBe(true);
+		expect(isInlineTokenExpanded(secondToken, { start: 4, end: 4 })).toBe(false);
+		expect(isInlineTokenExpanded(token, { start: 5, end: 5 })).toBe(false);
+		expect(isInlineTokenExpanded(secondToken, { start: 5, end: 5 })).toBe(false);
+
+		expect(getEmojiEditOffset(':cat:')).toBe(4);
+		expect(getEmojiEditOffset(':x:')).toBe(2);
+
+		expect(consumeClosingEmojiTail('')).toBe('');
+		expect(consumeClosingEmojiTail(':')).toBe('');
+		expect(consumeClosingEmojiTail(': yo')).toBe(' yo');
+		expect(consumeClosingEmojiTail('::dog:')).toBe(':dog:');
+		expect(consumeClosingEmojiTail(':dog:')).toBe(':dog:');
+		expect(consumeClosingEmojiTail(':_dog_:')).toBe(':_dog_:');
+		expect(consumeClosingEmojiTail(':123')).toBe(':123');
+		expect(consumeClosingEmojiTail(':+')).toBe('+');
+		expect(consumeClosingEmojiTail('cat: yo')).toBe(' yo');
+		expect(consumeClosingEmojiTail('cat::dog:')).toBe(':dog:');
+		expect(consumeClosingEmojiTail('cat:a')).toBe('cat:a');
 	});
 });
 
@@ -563,5 +598,304 @@ describe('MkPostFormEmojiEditor and MkPostForm integration', () => {
 		} finally {
 			autocomplete.detach();
 		}
+	});
+
+	test('expands only the clicked adjacent emoji, keeps model/copy/submit consistent, and collapses on exit or blur', async () => {
+		const result = render(MkPostForm, {
+			props: { initialText: ':blobcat::party_parrot:', autofocus: false },
+			global: { stubs: { MkAcct: true }, directives: { clickAnime: {}, tooltip: {} } },
+		});
+		await nextTick();
+
+		const editor = result.getByTestId('post-form-text');
+		const initialImgs = Array.from(editor.querySelectorAll<HTMLImageElement>('img[data-emoji]'));
+		expect(initialImgs).toHaveLength(2);
+		const firstImg = initialImgs[0];
+		const secondImg = initialImgs[1];
+
+		await fireEvent.mouseDown(firstImg);
+		await fireEvent.click(firstImg);
+		await nextTick();
+
+		expect(window.document.activeElement).toBe(editor);
+		expect(popupMock).not.toHaveBeenCalled();
+		const afterFirstClickImgs = Array.from(editor.querySelectorAll<HTMLImageElement>('img[data-emoji]'));
+		expect(afterFirstClickImgs).toHaveLength(1);
+		expect(afterFirstClickImgs[0]).toBe(secondImg);
+		expect(editor.textContent).toBe(':blobcat:');
+		expect(serializeEditorDom(editor)).toBe(':blobcat::party_parrot:');
+		expect(getDomSelectionOffsets(editor, window.getSelection())).toEqual({
+			start: ':blobcat'.length,
+			end: ':blobcat'.length,
+		});
+
+		const selectAll = window.document.createRange();
+		selectAll.selectNodeContents(editor);
+		const sel = window.getSelection()!;
+		sel.removeAllRanges();
+		sel.addRange(selectAll);
+		const clipboardStore = new Map<string, string>();
+		const copyEvent = new Event('copy', { bubbles: true, cancelable: true }) as ClipboardEvent;
+		Object.defineProperty(copyEvent, 'clipboardData', {
+			value: { setData: (type: string, data: string) => clipboardStore.set(type, data) },
+		});
+		editor.dispatchEvent(copyEvent);
+		expect(clipboardStore.get('text/plain')).toBe(':blobcat::party_parrot:');
+
+		await fireEvent.mouseDown(secondImg);
+		await fireEvent.click(secondImg);
+		await nextTick();
+		expect(editor.querySelectorAll('img[data-emoji]')).toHaveLength(1);
+		expect(editor.querySelector('img[data-emoji=":blobcat:"]')).not.toBeNull();
+		expect(editor.textContent).toBe(':party_parrot:');
+		expect(getDomSelectionOffsets(editor, window.getSelection())).toEqual({
+			start: ':blobcat::party_parrot'.length,
+			end: ':blobcat::party_parrot'.length,
+		});
+
+		const startOfSecond = resolveDomPositionFromOffset(editor, ':blobcat:'.length);
+		const rangeAtBoundary = window.document.createRange();
+		rangeAtBoundary.setStart(startOfSecond.node, startOfSecond.offset);
+		rangeAtBoundary.setEnd(startOfSecond.node, startOfSecond.offset);
+		sel.removeAllRanges();
+		sel.addRange(rangeAtBoundary);
+		window.document.dispatchEvent(new Event('selectionchange'));
+		await nextTick();
+		expect(editor.querySelectorAll('img[data-emoji]')).toHaveLength(2);
+
+		const reExpanded = editor.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]')!;
+		await fireEvent.mouseDown(reExpanded);
+		await fireEvent.click(reExpanded);
+		await nextTick();
+		expect(editor.querySelectorAll('img[data-emoji]')).toHaveLength(1);
+		await fireEvent.blur(editor);
+		await nextTick();
+		expect(editor.querySelectorAll('img[data-emoji]')).toHaveLength(2);
+
+		await fireEvent.click(result.getByTestId('post-form-submit'));
+		await waitFor(() => expect(misskeyApi).toHaveBeenCalledWith(
+			'notes/create',
+			expect.objectContaining({ text: ':blobcat::party_parrot:' }),
+			undefined,
+			undefined,
+			{ idempotencyKey: expect.any(String) },
+		));
+	});
+
+	test('collapses expanded emoji on ArrowLeft, ArrowRight, range crossing outside, and defers mid-drag collapse', async () => {
+		const model = ref('a :blobcat: b');
+		const result = render(MkPostFormEmojiEditor, {
+			props: {
+				modelValue: model.value,
+				'onUpdate:modelValue': (v: string) => {
+					model.value = v;
+				},
+			},
+		});
+		await nextTick();
+
+		const editor = result.getByRole('textbox');
+		const img = () => editor.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]');
+
+		await fireEvent.mouseDown(img()!);
+		await fireEvent.click(img()!);
+		await nextTick();
+		expect(img()).toBeNull();
+
+		const setCaret = (start: number, end = start) => {
+			const sp = resolveDomPositionFromOffset(editor, start);
+			const ep = resolveDomPositionFromOffset(editor, end);
+			const r = window.document.createRange();
+			r.setStart(sp.node, sp.offset);
+			r.setEnd(ep.node, ep.offset);
+			const s = window.getSelection()!;
+			s.removeAllRanges();
+			s.addRange(r);
+			window.document.dispatchEvent(new Event('selectionchange'));
+		};
+
+		await fireEvent.keyDown(editor, { key: 'ArrowRight' });
+		setCaret('a :blobcat:'.length);
+		await fireEvent.keyUp(editor, { key: 'ArrowRight' });
+		await nextTick();
+		expect(img()).not.toBeNull();
+
+		await fireEvent.mouseDown(img()!);
+		await fireEvent.click(img()!);
+		await nextTick();
+		expect(img()).toBeNull();
+
+		await fireEvent.keyDown(editor, { key: 'ArrowLeft' });
+		setCaret(2);
+		await fireEvent.keyUp(editor, { key: 'ArrowLeft' });
+		await nextTick();
+		expect(img()).not.toBeNull();
+
+		await fireEvent.mouseDown(img()!);
+		await fireEvent.click(img()!);
+		await nextTick();
+		expect(img()).toBeNull();
+
+		setCaret(0, model.value.length);
+		await nextTick();
+		expect(img()).not.toBeNull();
+
+		await fireEvent.mouseDown(img()!);
+		await fireEvent.click(img()!);
+		await nextTick();
+		expect(img()).toBeNull();
+
+		editor.dispatchEvent(new MouseEvent('mousedown', { button: 0, buttons: 1, bubbles: true }));
+		setCaret(0, model.value.length);
+		await nextTick();
+		expect(img()).toBeNull();
+
+		window.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
+		await fireEvent.mouseUp(editor);
+		await nextTick();
+		expect(img()).not.toBeNull();
+	});
+
+	test('re-renders edited valid custom emoji and leaves invalid text as plain text on exit', async () => {
+		const model = ref(':blobcat:');
+		const result = render(MkPostFormEmojiEditor, {
+			props: {
+				modelValue: model.value,
+				'onUpdate:modelValue': (v: string) => {
+					model.value = v;
+				},
+			},
+		});
+		await nextTick();
+
+		const editor = result.getByRole('textbox');
+		const firstImg = editor.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]')!;
+		await fireEvent.mouseDown(firstImg);
+		await fireEvent.click(firstImg);
+		await nextTick();
+
+		const textNode = editor.firstChild as Text;
+		textNode.data = ':party_parrot:';
+		const pos = resolveDomPositionFromOffset(editor, ':party_parrot'.length);
+		const r = window.document.createRange();
+		r.setStart(pos.node, pos.offset);
+		r.setEnd(pos.node, pos.offset);
+		const s = window.getSelection()!;
+		s.removeAllRanges();
+		s.addRange(r);
+		await fireEvent.input(editor);
+		await nextTick();
+
+		expect(model.value).toBe(':party_parrot:');
+		expect(editor.querySelectorAll('img[data-emoji]')).toHaveLength(0);
+
+		await fireEvent.blur(editor);
+		await nextTick();
+		expect(editor.querySelector('img[data-emoji=":party_parrot:"]')).not.toBeNull();
+
+		const secondImg = editor.querySelector<HTMLImageElement>('img[data-emoji=":party_parrot:"]')!;
+		await fireEvent.mouseDown(secondImg);
+		await fireEvent.click(secondImg);
+		await nextTick();
+
+		(editor.firstChild as Text).data = 'party_parrot';
+		const invalidPos = resolveDomPositionFromOffset(editor, 5);
+		const invalidRange = window.document.createRange();
+		invalidRange.setStart(invalidPos.node, invalidPos.offset);
+		invalidRange.setEnd(invalidPos.node, invalidPos.offset);
+		s.removeAllRanges();
+		s.addRange(invalidRange);
+		await fireEvent.input(editor);
+		await fireEvent.blur(editor);
+		await nextTick();
+
+		expect(model.value).toBe('party_parrot');
+		expect(editor.querySelectorAll('img[data-emoji]')).toHaveLength(0);
+		expect(editor.textContent).toBe('party_parrot');
+	});
+
+	test('keeps expanded emoji source intact during IME composition inside shortcode', async () => {
+		const model = ref(':blobcat:');
+		const result = render(MkPostFormEmojiEditor, {
+			props: {
+				modelValue: model.value,
+				'onUpdate:modelValue': (v: string) => {
+					model.value = v;
+				},
+			},
+		});
+		await nextTick();
+
+		const editor = result.getByRole('textbox');
+		const img = editor.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]')!;
+		await fireEvent.mouseDown(img);
+		await fireEvent.click(img);
+		await nextTick();
+
+		await fireEvent.compositionStart(editor);
+		await fireEvent.compositionUpdate(editor, { data: 'ねこ' });
+		const outsideRange = window.document.createRange();
+		outsideRange.setStart(editor.firstChild!, ':blobcat:'.length);
+		outsideRange.setEnd(editor.firstChild!, ':blobcat:'.length);
+		const s = window.getSelection()!;
+		s.removeAllRanges();
+		s.addRange(outsideRange);
+		window.document.dispatchEvent(new Event('selectionchange'));
+		await fireEvent.input(editor);
+		await nextTick();
+
+		expect(model.value).toBe(':blobcat:');
+		expect(editor.querySelectorAll('img[data-emoji]')).toHaveLength(0);
+
+		await fireEvent.compositionEnd(editor);
+		await nextTick();
+		expect(editor.querySelector('img[data-emoji=":blobcat:"]')).not.toBeNull();
+	});
+
+	test('collaborates with Autocomplete without leaving trailing colons or clobbering adjacent emojis', async () => {
+		let capturedDone: ((res: { type: 'emoji'; value: string }) => void) | undefined;
+		popupMock.mockImplementation((_comp: unknown, _props: unknown, events?: { done?: (res: { type: 'emoji'; value: string }) => void }) => {
+			capturedDone = events?.done;
+			return { dispose: vi.fn() };
+		});
+
+		const result = render(MkPostForm, {
+			props: { initialText: ':blobcat::blobcat:', autofocus: false },
+			global: { stubs: { MkAcct: true }, directives: { clickAnime: {}, tooltip: {} } },
+		});
+		await nextTick();
+
+		const editor = result.getByTestId('post-form-text');
+		const firstImg = editor.querySelector<HTMLImageElement>('img[data-emoji=":blobcat:"]')!;
+		await fireEvent.mouseDown(firstImg);
+		await fireEvent.click(firstImg);
+		await nextTick();
+		expect(popupMock).not.toHaveBeenCalled();
+
+		const firstText = editor.firstChild as Text;
+		firstText.data = ':blob:';
+		const pos = resolveDomPositionFromOffset(editor, ':blob'.length);
+		const r = window.document.createRange();
+		r.setStart(pos.node, pos.offset);
+		r.setEnd(pos.node, pos.offset);
+		const s = window.getSelection()!;
+		s.removeAllRanges();
+		s.addRange(r);
+		await fireEvent.input(editor);
+		await nextTick();
+		expect(popupMock).toHaveBeenCalledTimes(1);
+
+		await fireEvent.blur(editor);
+		await nextTick();
+		expect(editor.querySelectorAll('img[data-emoji]')).toHaveLength(1);
+
+		setPreference('emojiAutoSpacing', false);
+		capturedDone!({ type: 'emoji', value: ':party_parrot:' });
+		await nextTick();
+		await nextTick();
+
+		expect(serializeEditorDom(editor)).toBe(':party_parrot::blobcat:');
+		const imgs = Array.from(editor.querySelectorAll<HTMLImageElement>('img[data-emoji]'));
+		expect(imgs.map(el => el.getAttribute('data-emoji'))).toEqual([':party_parrot:', ':blobcat:']);
 	});
 });
