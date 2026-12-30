@@ -7,6 +7,7 @@ import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vites
 import { cleanup, render } from '@testing-library/vue';
 import { nextTick } from 'vue';
 import { emojilist, searchExactUnicodeEmojis } from '@@/js/emojilist.js';
+import { getTextareaCaretCoordinates } from '@@/js/textarea-caret.js';
 import {
 	compileCustomEmojiIndex,
 	searchCompiledCustomEmojis,
@@ -305,6 +306,82 @@ describe('MkAutocomplete component', () => {
 			expect(texts).toEqual([`CatAlias(${firstExtra.name})`, `CatAlias(${secondExtra.name})`]);
 		} finally {
 			store.s.additionalUnicodeEmojiIndexes = prevExtra;
+		}
+	});
+});
+
+describe('getTextareaCaretCoordinates', () => {
+	test('computes border-box, content-box, normal lineHeight fallback, Firefox overflowY, and clamps position cleanly', () => {
+		const textarea = document.createElement('textarea');
+		textarea.value = 'hello world';
+		textarea.style.boxSizing = 'border-box';
+		textarea.style.borderTopWidth = '2px';
+		textarea.style.borderLeftWidth = '3px';
+		textarea.style.fontSize = '14px';
+		textarea.style.lineHeight = 'normal';
+		document.body.appendChild(textarea);
+
+		const input = document.createElement('input');
+		input.value = 'a b';
+		input.style.boxSizing = 'border-box';
+		input.style.height = '40px';
+		input.style.paddingTop = '4px';
+		input.style.paddingBottom = '4px';
+		input.style.borderTopWidth = '1px';
+		input.style.borderBottomWidth = '1px';
+		input.style.lineHeight = '16px';
+		document.body.appendChild(input);
+
+		const observed: { style: CSSStyleDeclaration | null; text: string | null } = { style: null, text: null };
+		const origAppend = document.body.appendChild.bind(document.body);
+		const appendSpy = vi.spyOn(document.body, 'appendChild').mockImplementation(<T extends Node>(node: T): T => {
+			const res = origAppend(node);
+			if (node instanceof HTMLDivElement && node.id === 'input-textarea-caret-position-mirror-div') {
+				observed.style = node.style;
+				Object.defineProperty(node, 'remove', {
+					configurable: true,
+					value: () => {
+						observed.text = node.textContent;
+						HTMLElement.prototype.remove.call(node);
+					},
+				});
+			}
+			return res;
+		});
+
+		try {
+			const taCoords = getTextareaCaretCoordinates(textarea, 999);
+			expect(taCoords).toEqual({ top: 2, left: 3, height: 14 });
+			expect(document.getElementById('input-textarea-caret-position-mirror-div')).toBeNull();
+			expect(observed.text).toBe('hello world.');
+
+			const inputCoords = getTextareaCaretCoordinates(input, -5);
+			expect(inputCoords).toEqual({ top: 1, left: 0, height: 16 });
+			expect(observed.style?.whiteSpace).toBe('nowrap');
+			expect(observed.style?.lineHeight).toBe('30px');
+
+			input.style.boxSizing = 'content-box';
+			input.style.height = '28px';
+			getTextareaCaretCoordinates(input, 2);
+			expect(observed.style?.lineHeight).toBe('28px');
+			expect(observed.text).toBe('a\u00a0b');
+
+			input.style.boxSizing = 'border-box';
+			input.style.height = 'auto';
+			getTextareaCaretCoordinates(input, 1);
+			expect(observed.style?.lineHeight).toBe('16px');
+
+			Object.defineProperty(window, 'mozInnerScreenX', { configurable: true, value: 0 });
+			Object.defineProperty(textarea, 'scrollHeight', { configurable: true, value: 200 });
+			textarea.style.height = '100px';
+			getTextareaCaretCoordinates(textarea, 3);
+			expect(observed.style?.overflowY).toBe('scroll');
+		} finally {
+			appendSpy.mockRestore();
+			Reflect.deleteProperty(window, 'mozInnerScreenX');
+			textarea.remove();
+			input.remove();
+			expect(document.getElementById('input-textarea-caret-position-mirror-div')).toBeNull();
 		}
 	});
 });

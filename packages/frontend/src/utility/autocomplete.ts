@@ -4,7 +4,7 @@
  */
 
 import { nextTick, ref, defineAsyncComponent } from 'vue';
-import getCaretCoordinates from 'textarea-caret';
+import { getTextareaCaretCoordinates } from '@@/js/textarea-caret.js';
 import { toASCII } from 'punycode.js';
 import type { Ref } from 'vue';
 import type { CompleteInfo } from '@/components/MkAutocomplete.vue';
@@ -212,7 +212,7 @@ export class Autocomplete {
 		let x: number;
 		let y: number;
 		if (isNativeTextInput(this.textarea)) {
-			const caretPosition = getCaretCoordinates(this.textarea, this.textarea.selectionStart ?? 0);
+			const caretPosition = getTextareaCaretCoordinates(this.textarea, this.textarea.selectionStart ?? 0);
 			const rect = this.textarea.getBoundingClientRect();
 			x = rect.left + caretPosition.left - this.textarea.scrollLeft;
 			y = rect.top + caretPosition.top - this.textarea.scrollTop;
