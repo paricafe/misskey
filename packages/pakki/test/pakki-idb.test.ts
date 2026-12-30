@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { closeCachedKeyvalDb, idbGet, resetSigningOutForTests } from '@/runtime/idb.js';
+import { closeCachedKeyvalDb, idbGet, idbSet, markSigningOut, resetSigningOutForTests } from '@/runtime/idb.js';
 
 type FakeOpenRequest = {
 	result: FakeDb;
@@ -141,7 +141,8 @@ describe('pakki runtime idb connection lifecycle', () => {
 		expect(await nextGet).toBe('recovered');
 	});
 
-	test('does not poison cachedDbPromise when open fails synchronously', async () => {
+	test('does not poison cachedDbPromise when open fails synchronously and retries after 30s cooldown', async () => {
+		vi.useFakeTimers();
 		let attempt = 0;
 		const dbOk = createFakeDb('after-retry');
 
@@ -167,8 +168,103 @@ describe('pakki runtime idb connection lifecycle', () => {
 			},
 		});
 
-		expect(await idbGet('k1')).toBeUndefined();
-		expect(await idbGet('k2')).toBe('after-retry');
-		expect(attempt).toBe(2);
+		try {
+			expect(await idbGet('k1')).toBeUndefined();
+			expect(await idbGet('k_during_cooldown')).toBeUndefined();
+			expect(attempt).toBe(1);
+
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(await idbGet('k2')).toBe('after-retry');
+			expect(attempt).toBe(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test('caps oversized regenerable emojis fallback at 128KB, coalesces concurrent reads, and respects signingOutFlag', async () => {
+		const quotaErr = new DOMException('Quota exceeded', 'QuotaExceededError');
+		let getCalls = 0;
+		let pendingGet: ((val: unknown) => void) | null = null;
+		const delSpy = vi.fn();
+		const fakeDb: FakeDb = {
+			objectStoreNames: { contains: (name: string) => name === 'keyval' },
+			close: vi.fn(),
+			onversionchange: null,
+			onclose: null,
+			transaction: vi.fn(() => ({
+				objectStore: () => ({
+					get: () => {
+						getCalls += 1;
+						const req: { result?: unknown; onsuccess: (() => void) | null; onerror: (() => void) | null } = {
+							onsuccess: null,
+							onerror: null,
+						};
+						pendingGet = (val: unknown) => {
+							req.result = val;
+							req.onsuccess?.();
+						};
+						return req;
+					},
+					put: () => {
+						const req: { error?: unknown; onsuccess: (() => void) | null; onerror: (() => void) | null } = {
+							onsuccess: null,
+							onerror: null,
+						};
+						queueMicrotask(() => {
+							req.error = quotaErr;
+							req.onerror?.();
+						});
+						return req;
+					},
+					delete: (key: IDBValidKey) => {
+						delSpy(key);
+						const req: { onsuccess: (() => void) | null; onerror: (() => void) | null } = {
+							onsuccess: null,
+							onerror: null,
+						};
+						queueMicrotask(() => req.onsuccess?.());
+						return req;
+					},
+				}),
+			})),
+		};
+
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			writable: true,
+			value: {
+				open: vi.fn(() => {
+					const req: FakeOpenRequest = {
+						result: fakeDb,
+						onupgradeneeded: null,
+						onsuccess: null,
+						onerror: null,
+						onblocked: null,
+					};
+					queueMicrotask(() => req.onsuccess?.());
+					return req;
+				}),
+			},
+		});
+
+		const hugeCatalog = Array.from({ length: 20_000 }, (_, i) => ({
+			name: `emoji_${i}`,
+			url: `https://cdn.example.com/emoji/custom_${i}.webp`,
+			aliases: [`alias_${i}`, `tag_${i}`],
+		}));
+		await idbSet('emojis', hugeCatalog);
+		expect(window.localStorage.getItem('idbfallback::emojis')).toBeNull();
+		expect(delSpy).toHaveBeenCalledWith('emojis');
+		expect(await idbGet('emojis')).toEqual(hugeCatalog);
+
+		const r1 = idbGet('sharedKey');
+		const r2 = idbGet('sharedKey');
+		await vi.waitFor(() => expect(getCalls).toBe(1));
+		pendingGet?.('coalesced');
+		expect(await Promise.all([r1, r2])).toEqual(['coalesced', 'coalesced']);
+
+		markSigningOut();
+		await idbSet('afterSignOut', 'ignored');
+		expect(window.localStorage.getItem('idbfallback::afterSignOut')).toBeNull();
 	});
 });

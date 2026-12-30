@@ -858,9 +858,6 @@ importers:
       icons-subsetter:
         specifier: workspace:*
         version: link:../icons-subsetter
-      idb-keyval:
-        specifier: 6.3.0
-        version: 6.3.0
       insert-text-at-cursor:
         specifier: 0.3.0
         version: 0.3.0
