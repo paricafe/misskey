@@ -184,7 +184,7 @@ describe('pakki runtime idb connection lifecycle', () => {
 	test('caps oversized regenerable emojis fallback at 128KB, coalesces concurrent reads, and respects signingOutFlag', async () => {
 		const quotaErr = new DOMException('Quota exceeded', 'QuotaExceededError');
 		let getCalls = 0;
-		let pendingGet: ((val: unknown) => void) | null = null;
+		const state: { pendingGet: ((val: unknown) => void) | null } = { pendingGet: null };
 		const delSpy = vi.fn();
 		const fakeDb: FakeDb = {
 			objectStoreNames: { contains: (name: string) => name === 'keyval' },
@@ -199,7 +199,7 @@ describe('pakki runtime idb connection lifecycle', () => {
 							onsuccess: null,
 							onerror: null,
 						};
-						pendingGet = (val: unknown) => {
+						state.pendingGet = (val: unknown) => {
 							req.result = val;
 							req.onsuccess?.();
 						};
@@ -260,7 +260,7 @@ describe('pakki runtime idb connection lifecycle', () => {
 		const r1 = idbGet('sharedKey');
 		const r2 = idbGet('sharedKey');
 		await vi.waitFor(() => expect(getCalls).toBe(1));
-		pendingGet?.('coalesced');
+		state.pendingGet?.('coalesced');
 		expect(await Promise.all([r1, r2])).toEqual(['coalesced', 'coalesced']);
 
 		markSigningOut();
