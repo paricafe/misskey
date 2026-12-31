@@ -3,14 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { host as configHost } from '@@/js/config.js';
 import { acct } from '@@/js/user.js';
 import { pakkiApi } from '../../core/api-client.js';
+import { getPakkiTimelineCacheVersion, subscribePakkiTimelineCacheInvalidation } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { selectUser as openPakkiUserSelectDialog } from '../../drive/drive-launchers.js';
 import { pakkiAlert, pakkiConfirm, pakkiWaiting } from '../../overlays/PakkiOverlayHost.js';
+import { getExplicitPakkiHistoryKey, getPendingPakkiRestoreAnchorId } from '../../runtime/router.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../ui/PakkiFolder.js';
@@ -18,6 +20,7 @@ import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../ui/PakkiInput.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiRadios } from '../../ui/PakkiRadios.js';
+import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { PakkiUserCardMini, PakkiUserList } from '../shared/PakkiUserCard.js';
 import {
@@ -26,10 +29,14 @@ import {
 	tryParseUrl,
 	usePakkiPageMetadata,
 } from '../shared/route-url.js';
-import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
+import {
+	PAKKI_MAX_PAGINATOR_HISTORY_ENTRIES,
+	usePakkiPaginator,
+} from '../shared/use-pakki-paginator.js';
 import styles from './pakki-discovery.module.scss';
 import type { PakkiRadiosOption } from '../../ui/PakkiRadios.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiVirtualListSnapshot } from '../../ui/PakkiVirtualList.js';
 import type { PakkiBridge, PakkiUserLite, PakkiUserSummary } from '../../core/types.js';
 import type * as Misskey from 'misskey-js';
 
@@ -67,6 +74,103 @@ type SearchUrlSyncPayload = {
 	host?: string;
 	userId?: string;
 };
+
+type SearchNoteScope = 'all' | 'local' | 'server' | 'user';
+
+type StoredNotePanelState = {
+	searchQuery: string;
+	hostInput: string;
+	rangeStartAt: string;
+	rangeEndAt: string;
+	user: Misskey.entities.UserLite | null;
+	searchScope: SearchNoteScope;
+	optionsOpen: boolean;
+	resultsOpen: boolean;
+	committedParams: SearchNoteParams | null;
+	listSnapshot: PakkiVirtualListSnapshot | null;
+};
+
+type StoredUserPanelState = {
+	searchQuery: string;
+	searchOrigin: PakkiSearchOrigin;
+	resultsOpen: boolean;
+	committed: { query: string; origin: PakkiSearchOrigin } | null;
+};
+
+type StoredPakkiSearchSession = {
+	cacheVersion: number;
+	activeTab: PakkiSearchTab;
+	note?: StoredNotePanelState;
+	user?: StoredUserPanelState;
+};
+
+const searchHistoryCache = new Map<string, StoredPakkiSearchSession>();
+subscribePakkiTimelineCacheInvalidation(() => {
+	searchHistoryCache.clear();
+});
+
+export function clearPakkiSearchHistoryCacheForTest(): void {
+	searchHistoryCache.clear();
+}
+
+function readSearchHistorySession(historyKey: string | null): StoredPakkiSearchSession | undefined {
+	if (!historyKey) return undefined;
+	const entry = searchHistoryCache.get(historyKey);
+	if (!entry) return undefined;
+	if (entry.cacheVersion !== getPakkiTimelineCacheVersion()) {
+		searchHistoryCache.delete(historyKey);
+		return undefined;
+	}
+	searchHistoryCache.delete(historyKey);
+	searchHistoryCache.set(historyKey, entry);
+	return entry;
+}
+
+function writeSearchHistorySession(historyKey: string | null, session: StoredPakkiSearchSession): void {
+	if (!historyKey) return;
+	searchHistoryCache.delete(historyKey);
+	searchHistoryCache.set(historyKey, session);
+	while (searchHistoryCache.size > PAKKI_MAX_PAGINATOR_HISTORY_ENTRIES) {
+		const oldest = searchHistoryCache.keys().next().value;
+		if (oldest === undefined) break;
+		searchHistoryCache.delete(oldest);
+	}
+}
+
+function computeNoteSearchParams(options: {
+	rawQuery: string;
+	rangeStartAt: string;
+	rangeEndAt: string;
+	searchScope: SearchNoteScope;
+	user: Misskey.entities.UserLite | null;
+	federation: string;
+	hostInput: string;
+	localHost: string;
+}): SearchNoteParams | null {
+	const trimmedQuery = options.rawQuery.trim();
+	if (!trimmedQuery) return null;
+
+	const parsedStart = options.rangeStartAt ? new Date(options.rangeStartAt).getTime() : null;
+	const parsedEnd = options.rangeEndAt ? new Date(options.rangeEndAt).getTime() : null;
+	const range = {
+		rangeStartAt: parsedStart != null && Number.isFinite(parsedStart) ? parsedStart : null,
+		rangeEndAt: parsedEnd != null && Number.isFinite(parsedEnd) ? parsedEnd : null,
+	};
+
+	if (options.searchScope === 'user') {
+		if (options.user == null) return null;
+		return { query: trimmedQuery, host: fixHostIfLocal(options.user.host, options.localHost), userId: options.user.id, ...range };
+	}
+	if (options.federation !== 'none' && options.searchScope === 'server') {
+		const parsedHost = parseSearchHost(options.hostInput);
+		if (!parsedHost) return null;
+		return { query: trimmedQuery, host: fixHostIfLocal(parsedHost, options.localHost), ...range };
+	}
+	if (options.federation === 'none' || options.searchScope === 'local') {
+		return { query: trimmedQuery, host: '.', ...range };
+	}
+	return { query: trimmedQuery, ...range };
+}
 
 const REMOTE_LOOKUP_ERROR_KEYS = {
 	'974b799e-1a29-4889-b706-18d4dd93e266': '_federationNotAllowed',
@@ -182,12 +286,14 @@ function SearchQueryBox({
 	value,
 	tab,
 	bridge,
+	autofocus = true,
 	onChange,
 	onSubmit,
 }: {
 	value: string;
 	tab: PakkiSearchTab;
 	bridge: PakkiBridge | null;
+	autofocus?: boolean;
 	onChange: (next: string) => void;
 	onSubmit: () => void;
 }) {
@@ -201,7 +307,7 @@ function SearchQueryBox({
 			key: 'input',
 			value,
 			large: true,
-			autofocus: true,
+			autofocus,
 			type: 'search',
 			ariaLabel: pakkiI18n.ts.search,
 			prefix: h('i', { className: 'ti ti-search' }),
@@ -245,6 +351,10 @@ function SearchNotePanel({
 	userId,
 	username,
 	host,
+	savedState,
+	registerSnapshotGetter,
+	onInvalidateHistorySession,
+	onResetScroll,
 	onQueryChange,
 	onSyncUrl,
 }: {
@@ -254,6 +364,10 @@ function SearchNotePanel({
 	userId?: string;
 	username?: string;
 	host?: string | null;
+	savedState?: StoredNotePanelState;
+	registerSnapshotGetter: (getter: (() => StoredNotePanelState) | null) => void;
+	onInvalidateHistorySession: () => void;
+	onResetScroll: () => void;
 	onQueryChange: (query: string) => void;
 	onSyncUrl: (payload: SearchUrlSyncPayload) => void;
 }) {
@@ -264,22 +378,103 @@ function SearchNotePanel({
 	const noteSearchableScope = snapshot?.noteSearchableScope ?? 'local';
 	const localHost = snapshot?.localHost ?? configHost;
 
-	const [searchQuery, setSearchQuery] = useState(initialQuery);
-	const [hostInput, setHostInput] = useState(host ?? '');
-	const [rangeStartAt, setRangeStartAt] = useState('');
-	const [rangeEndAt, setRangeEndAt] = useState('');
-	const [user, setUser] = useState<Misskey.entities.UserLite | null>(null);
-	const [userLookupReady, setUserLookupReady] = useState(() => !userId && !username);
-	const [searchScope, setSearchScope] = useState<'all' | 'local' | 'server' | 'user'>(() => {
-		if (noteSearchableScope === 'local') return 'local';
-		return host ? 'server' : 'all';
+	const initialScope: SearchNoteScope = savedState?.searchScope ?? (
+		noteSearchableScope === 'local' ? 'local' : (host ? 'server' : 'all')
+	);
+	const initialHostInput = savedState?.hostInput ?? (host ?? '');
+	const initialQueryText = savedState?.searchQuery ?? initialQuery;
+	const initialRangeStartAt = savedState?.rangeStartAt ?? '';
+	const initialRangeEndAt = savedState?.rangeEndAt ?? '';
+	const initialUser = savedState?.user ?? null;
+
+	const [searchQuery, setSearchQuery] = useState(initialQueryText);
+	const [hostInput, setHostInput] = useState(initialHostInput);
+	const [rangeStartAt, setRangeStartAt] = useState(initialRangeStartAt);
+	const [rangeEndAt, setRangeEndAt] = useState(initialRangeEndAt);
+	const [user, setUser] = useState<Misskey.entities.UserLite | null>(initialUser);
+	const [userLookupReady, setUserLookupReady] = useState(() => (
+		savedState ? (savedState.user != null || (!userId && !username)) : (!userId && !username)
+	));
+	const [searchScope, setSearchScope] = useState<SearchNoteScope>(initialScope);
+	const [optionsOpen, setOptionsOpen] = useState(() => savedState?.optionsOpen ?? initialQueryText.trim().length === 0);
+	const [resultsOpen, setResultsOpen] = useState(() => savedState?.resultsOpen ?? true);
+	const listSnapshotRef = useRef<PakkiVirtualListSnapshot | null>(
+		getPendingPakkiRestoreAnchorId() != null ? (savedState?.listSnapshot ?? null) : null,
+	);
+	const lastCapturedListSnapshotRef = useRef<PakkiVirtualListSnapshot | null>(savedState?.listSnapshot ?? null);
+	if (listSnapshotRef.current != null) {
+		lastCapturedListSnapshotRef.current = listSnapshotRef.current;
+	}
+	const [committed, setCommitted] = useState<{ params: SearchNoteParams; runId: number } | null>(() => {
+		if (savedState !== undefined) {
+			return savedState.committedParams ? { params: savedState.committedParams, runId: 1 } : null;
+		}
+		if (!userId && !username && initialQuery.trim().length > 0) {
+			const params = computeNoteSearchParams({
+				rawQuery: initialQuery,
+				rangeStartAt: '',
+				rangeEndAt: '',
+				searchScope: initialScope,
+				user: null,
+				federation,
+				hostInput: initialHostInput,
+				localHost,
+			});
+			return params ? { params, runId: 1 } : null;
+		}
+		return null;
 	});
-	const [committed, setCommitted] = useState<{ params: SearchNoteParams; runId: number } | null>(null);
-	const runIdRef = useRef(0);
-	const lastAutoExternalSeqRef = useRef(-1);
+	const runIdRef = useRef(committed ? committed.runId : 0);
+	const lastAutoExternalSeqRef = useRef(savedState !== undefined || committed != null ? externalQuerySeq : -1);
+	const mountExternalSeqRef = useRef(externalQuerySeq);
+	const skipInitialHostSyncRef = useRef(savedState !== undefined);
+	const skipInitialExternalSyncRef = useRef(savedState !== undefined);
+	const skipSavedUserLookupRef = useRef(
+		Boolean(savedState?.user != null && ((userId && savedState.user.id === userId) || (username && savedState.user.username === username))),
+	);
+
+	const latestPanelStateRef = useRef<StoredNotePanelState>({
+		searchQuery,
+		hostInput,
+		rangeStartAt,
+		rangeEndAt,
+		user,
+		searchScope,
+		optionsOpen,
+		resultsOpen,
+		committedParams: committed?.params ?? null,
+		listSnapshot: listSnapshotRef.current ?? lastCapturedListSnapshotRef.current,
+	});
+	latestPanelStateRef.current = {
+		searchQuery,
+		hostInput,
+		rangeStartAt,
+		rangeEndAt,
+		user,
+		searchScope,
+		optionsOpen,
+		resultsOpen,
+		committedParams: committed?.params ?? null,
+		listSnapshot: listSnapshotRef.current ?? lastCapturedListSnapshotRef.current,
+	};
+
+	useLayoutEffect(() => {
+		registerSnapshotGetter(() => ({
+			...latestPanelStateRef.current,
+			listSnapshot: listSnapshotRef.current ?? lastCapturedListSnapshotRef.current,
+		}));
+		return () => {
+			registerSnapshotGetter(null);
+		};
+	}, [registerSnapshotGetter]);
 
 	useEffect(() => {
 		if (!userId && !username) {
+			setUserLookupReady(true);
+			return;
+		}
+		if (skipSavedUserLookupRef.current) {
+			skipSavedUserLookupRef.current = false;
 			setUserLookupReady(true);
 			return;
 		}
@@ -312,10 +507,18 @@ function SearchNotePanel({
 	}, [host, noteSearchableScope, userId, username]);
 
 	useEffect(() => {
+		if (skipInitialExternalSyncRef.current) {
+			skipInitialExternalSyncRef.current = false;
+			return;
+		}
 		setSearchQuery(externalQuery);
 	}, [externalQuery, externalQuerySeq]);
 
 	useEffect(() => {
+		if (skipInitialHostSyncRef.current) {
+			skipInitialHostSyncRef.current = false;
+			return;
+		}
 		if (host !== undefined) {
 			setHostInput(host ?? '');
 			if (host && noteSearchableScope !== 'local' && user == null) {
@@ -324,8 +527,8 @@ function SearchNotePanel({
 		}
 	}, [host, noteSearchableScope, user]);
 
-	const searchScopeDef = useMemo<readonly PakkiRadiosOption<'all' | 'local' | 'server' | 'user'>[]>(() => {
-		const options: PakkiRadiosOption<'all' | 'local' | 'server' | 'user'>[] = [];
+	const searchScopeDef = useMemo<readonly PakkiRadiosOption<SearchNoteScope>[]>(() => {
+		const options: PakkiRadiosOption<SearchNoteScope>[] = [];
 		if (federation !== 'none' && noteSearchableScope === 'global') {
 			options.push({ value: 'all', label: pakkiI18n.ts._search.searchScopeAll });
 		}
@@ -340,37 +543,31 @@ function SearchNotePanel({
 		return options;
 	}, [federation, noteSearchableScope]);
 
-	const buildSearchParams = useCallback((rawQuery: string): SearchNoteParams | null => {
-		const trimmedQuery = rawQuery.trim();
-		if (!trimmedQuery) return null;
-
-		const parsedStart = rangeStartAt ? new Date(rangeStartAt).getTime() : null;
-		const parsedEnd = rangeEndAt ? new Date(rangeEndAt).getTime() : null;
-		const range = {
-			rangeStartAt: parsedStart != null && Number.isFinite(parsedStart) ? parsedStart : null,
-			rangeEndAt: parsedEnd != null && Number.isFinite(parsedEnd) ? parsedEnd : null,
-		};
-
-		if (searchScope === 'user') {
-			if (user == null) return null;
-			return { query: trimmedQuery, host: fixHostIfLocal(user.host, localHost), userId: user.id, ...range };
-		}
-		if (federation !== 'none' && searchScope === 'server') {
-			const parsedHost = parseSearchHost(hostInput);
-			if (!parsedHost) return null;
-			return { query: trimmedQuery, host: fixHostIfLocal(parsedHost, localHost), ...range };
-		}
-		if (federation === 'none' || searchScope === 'local') {
-			return { query: trimmedQuery, host: '.', ...range };
-		}
-		return { query: trimmedQuery, ...range };
-	}, [federation, hostInput, localHost, rangeEndAt, rangeStartAt, searchScope, user]);
+	const buildSearchParams = useCallback((rawQuery: string): SearchNoteParams | null => (
+		computeNoteSearchParams({
+			rawQuery,
+			rangeStartAt,
+			rangeEndAt,
+			searchScope,
+			user,
+			federation,
+			hostInput,
+			localHost,
+		})
+	), [federation, hostInput, localHost, rangeEndAt, rangeStartAt, searchScope, user]);
 
 	const searchParams = useMemo(() => buildSearchParams(searchQuery), [buildSearchParams, searchQuery]);
 
-	const executeSearch = useCallback((params: SearchNoteParams, syncUrl: boolean) => {
+	const executeSearch = useCallback((params: SearchNoteParams, syncUrl: boolean, resetScroll = syncUrl) => {
+		listSnapshotRef.current = null;
+		lastCapturedListSnapshotRef.current = null;
+		setResultsOpen(true);
 		const nextRunId = ++runIdRef.current;
 		setCommitted({ params, runId: nextRunId });
+		if (resetScroll) {
+			onInvalidateHistorySession();
+			onResetScroll();
+		}
 		if (syncUrl) {
 			onSyncUrl({
 				tab: 'note',
@@ -379,7 +576,7 @@ function SearchNotePanel({
 				userId: searchScope === 'user' ? user?.id : undefined,
 			});
 		}
-	}, [hostInput, onSyncUrl, searchScope, user?.id]);
+	}, [hostInput, onInvalidateHistorySession, onResetScroll, onSyncUrl, searchScope, user?.id]);
 
 	useEffect(() => {
 		if (!userLookupReady || lastAutoExternalSeqRef.current === externalQuerySeq) return;
@@ -387,7 +584,7 @@ function SearchNotePanel({
 		const trimmed = externalQuery.trim();
 		if (!trimmed) return;
 		const params = buildSearchParams(trimmed);
-		if (params != null) executeSearch(params, false);
+		if (params != null) executeSearch(params, false, externalQuerySeq !== mountExternalSeqRef.current);
 	}, [buildSearchParams, executeSearch, externalQuery, externalQuerySeq, userLookupReady]);
 
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
@@ -397,6 +594,31 @@ function SearchNotePanel({
 		reloadKey: committed ? `note-search-${committed.runId}` : 'idle',
 		params: committed ? { ...committed.params, excludeDirectMessages: true } : {},
 	});
+
+	const timelinePaginator = useMemo(() => ({
+		...paginator,
+		reload: (options?: { keepItems?: boolean }) => {
+			listSnapshotRef.current = null;
+			lastCapturedListSnapshotRef.current = null;
+			onInvalidateHistorySession();
+			onResetScroll();
+			return paginator.reload(options);
+		},
+		setOrder: (next: 'newest' | 'oldest') => {
+			listSnapshotRef.current = null;
+			lastCapturedListSnapshotRef.current = null;
+			onInvalidateHistorySession();
+			onResetScroll();
+			paginator.setOrder(next);
+		},
+		setInitialDate: (next: number | null) => {
+			listSnapshotRef.current = null;
+			lastCapturedListSnapshotRef.current = null;
+			onInvalidateHistorySession();
+			onResetScroll();
+			paginator.setInitialDate(next);
+		},
+	}), [onInvalidateHistorySession, onResetScroll, paginator]);
 
 	const handleSelectUser = useCallback(async () => {
 		const opts = { includeSelf: true, localOnly: noteSearchableScope === 'local' };
@@ -431,13 +653,19 @@ function SearchNotePanel({
 				value: searchQuery,
 				tab: 'note',
 				bridge,
+				autofocus: committed == null,
 				onChange: (next) => {
 					setSearchQuery(next);
 					onQueryChange(next);
 				},
 				onSubmit: () => void handleSearchSubmit(),
 			}),
-			h(PakkiFolder, { defaultOpen: initialQuery.trim().length === 0, label: pakkiI18n.ts.options },
+			h(PakkiFolder, {
+				defaultOpen: optionsOpen,
+				label: pakkiI18n.ts.options,
+				onOpened: () => setOptionsOpen(true),
+				onClosed: () => setOptionsOpen(false),
+			},
 				h('div', { className: '_gaps_m' },
 					h('div', { className: styles.searchDateRow },
 						h(PakkiInput, {
@@ -453,7 +681,7 @@ function SearchNotePanel({
 							onChange: (next) => setRangeEndAt(String(next)),
 						}),
 					),
-					h(PakkiRadios<'all' | 'local' | 'server' | 'user'>, {
+					h(PakkiRadios<SearchNoteScope>, {
 						value: searchScope,
 						options: searchScopeDef,
 						onChange: setSearchScope,
@@ -524,8 +752,17 @@ function SearchNotePanel({
 				}, pakkiI18n.ts.search),
 			),
 		),
-		committed != null && h(PakkiFolder, { defaultOpen: true, label: pakkiI18n.ts.searchResult },
-			h(PakkiNotesTimeline, { key: `searchNotes:${committed.runId}`, paginator }),
+		committed != null && h(PakkiFolder, {
+			defaultOpen: resultsOpen,
+			label: pakkiI18n.ts.searchResult,
+			onOpened: () => setResultsOpen(true),
+			onClosed: () => setResultsOpen(false),
+		},
+			h(PakkiNotesTimeline, {
+				key: `searchNotes:${committed.runId}`,
+				paginator: timelinePaginator,
+				listSnapshot: listSnapshotRef,
+			}),
 		),
 	);
 }
@@ -535,6 +772,10 @@ function SearchUserPanel({
 	externalQuery,
 	externalQuerySeq,
 	initialOrigin,
+	savedState,
+	registerSnapshotGetter,
+	onInvalidateHistorySession,
+	onResetScroll,
 	onQueryChange,
 	onSyncUrl,
 }: {
@@ -542,6 +783,10 @@ function SearchUserPanel({
 	externalQuery: string;
 	externalQuerySeq: number;
 	initialOrigin: PakkiSearchOrigin;
+	savedState?: StoredUserPanelState;
+	registerSnapshotGetter: (getter: (() => StoredUserPanelState) | null) => void;
+	onInvalidateHistorySession: () => void;
+	onResetScroll: () => void;
 	onQueryChange: (query: string) => void;
 	onSyncUrl: (payload: SearchUrlSyncPayload) => void;
 }) {
@@ -549,21 +794,59 @@ function SearchUserPanel({
 	const snapshot = useOptionalPakkiSnapshot();
 	const federation = snapshot?.federation ?? 'all';
 
-	const [searchQuery, setSearchQuery] = useState(initialQuery);
-	const [searchOrigin, setSearchOrigin] = useState<PakkiSearchOrigin>(initialOrigin);
+	const [searchQuery, setSearchQuery] = useState(savedState?.searchQuery ?? initialQuery);
+	const [searchOrigin, setSearchOrigin] = useState<PakkiSearchOrigin>(savedState?.searchOrigin ?? initialOrigin);
+	const [resultsOpen, setResultsOpen] = useState(() => savedState?.resultsOpen ?? true);
 	const [committed, setCommitted] = useState<{
 		query: string;
 		origin: PakkiSearchOrigin;
 		runId: number;
-	} | null>(null);
-	const runIdRef = useRef(0);
-	const lastAutoExternalSeqRef = useRef(-1);
+	} | null>(() => {
+		if (savedState !== undefined) {
+			return savedState.committed ? { ...savedState.committed, runId: 1 } : null;
+		}
+		const trimmed = initialQuery.trim();
+		return trimmed.length > 0 ? { query: trimmed, origin: initialOrigin, runId: 1 } : null;
+	});
+	const runIdRef = useRef(committed ? committed.runId : 0);
+	const lastAutoExternalSeqRef = useRef(savedState !== undefined || committed != null ? externalQuerySeq : -1);
+	const mountExternalSeqRef = useRef(externalQuerySeq);
+	const skipInitialExternalSyncRef = useRef(savedState !== undefined);
+	const skipInitialOriginSyncRef = useRef(savedState !== undefined);
+
+	const latestPanelStateRef = useRef<StoredUserPanelState>({
+		searchQuery,
+		searchOrigin,
+		resultsOpen,
+		committed: committed ? { query: committed.query, origin: committed.origin } : null,
+	});
+	latestPanelStateRef.current = {
+		searchQuery,
+		searchOrigin,
+		resultsOpen,
+		committed: committed ? { query: committed.query, origin: committed.origin } : null,
+	};
+
+	useLayoutEffect(() => {
+		registerSnapshotGetter(() => ({ ...latestPanelStateRef.current }));
+		return () => {
+			registerSnapshotGetter(null);
+		};
+	}, [registerSnapshotGetter]);
 
 	useEffect(() => {
+		if (skipInitialExternalSyncRef.current) {
+			skipInitialExternalSyncRef.current = false;
+			return;
+		}
 		setSearchQuery(externalQuery);
 	}, [externalQuery, externalQuerySeq]);
 
 	useEffect(() => {
+		if (skipInitialOriginSyncRef.current) {
+			skipInitialOriginSyncRef.current = false;
+			return;
+		}
 		setSearchOrigin(initialOrigin);
 	}, [initialOrigin]);
 
@@ -573,19 +856,24 @@ function SearchUserPanel({
 		{ value: 'remote', label: pakkiI18n.ts.remote },
 	], []);
 
-	const executeSearch = useCallback((query: string, origin: PakkiSearchOrigin, syncUrl: boolean) => {
+	const executeSearch = useCallback((query: string, origin: PakkiSearchOrigin, syncUrl: boolean, resetScroll = syncUrl) => {
+		setResultsOpen(true);
 		const nextRunId = ++runIdRef.current;
 		setCommitted({ query, origin, runId: nextRunId });
+		if (resetScroll) {
+			onInvalidateHistorySession();
+			onResetScroll();
+		}
 		if (syncUrl) {
 			onSyncUrl({ tab: 'user', query, origin });
 		}
-	}, [onSyncUrl]);
+	}, [onInvalidateHistorySession, onResetScroll, onSyncUrl]);
 
 	useEffect(() => {
 		if (lastAutoExternalSeqRef.current === externalQuerySeq) return;
 		lastAutoExternalSeqRef.current = externalQuerySeq;
 		const trimmed = externalQuery.trim();
-		if (trimmed.length > 0) executeSearch(trimmed, searchOrigin, false);
+		if (trimmed.length > 0) executeSearch(trimmed, searchOrigin, false, externalQuerySeq !== mountExternalSeqRef.current);
 	}, [executeSearch, externalQuery, externalQuerySeq, searchOrigin]);
 
 	const paginator = usePakkiPaginator<Misskey.entities.UserDetailed>({
@@ -612,6 +900,7 @@ function SearchUserPanel({
 				value: searchQuery,
 				tab: 'user',
 				bridge,
+				autofocus: committed == null,
 				onChange: (next) => {
 					setSearchQuery(next);
 					onQueryChange(next);
@@ -635,7 +924,12 @@ function SearchUserPanel({
 				onClick: () => void handleSearchSubmit(),
 			}, pakkiI18n.ts.search),
 		),
-		committed != null && h(PakkiFolder, { defaultOpen: true, label: pakkiI18n.ts.searchResult },
+		committed != null && h(PakkiFolder, {
+			defaultOpen: resultsOpen,
+			label: pakkiI18n.ts.searchResult,
+			onOpened: () => setResultsOpen(true),
+			onClosed: () => setResultsOpen(false),
+		},
 			h(PakkiUserList<Misskey.entities.UserDetailed>, { key: `searchUsers:${committed.runId}`, paginator }),
 		),
 	);
@@ -654,6 +948,13 @@ export function PakkiSearchPage({
 }: PakkiSearchPageProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
+	const pageRootRef = useRef<HTMLDivElement | null>(null);
+	const activeHistoryKeyRef = useRef<string | null>(getExplicitPakkiHistoryKey());
+	const [sessionEpoch, setSessionEpoch] = useState(0);
+
+	const savedSession = useMemo(() => (
+		readSearchHistorySession(activeHistoryKeyRef.current)
+	), [sessionEpoch]);
 
 	const urlRouteParams = useMemo(() => {
 		if (!snapshot?.fullPath || stripQueryAndHash(snapshot.fullPath) !== '/search') return null;
@@ -675,13 +976,98 @@ export function PakkiSearchPage({
 	const resolvedUsername = propUsername ?? urlRouteParams?.username;
 	const resolvedHost = propHost !== undefined ? propHost : urlRouteParams?.host;
 
-	const [internalTab, setInternalTab] = useState<PakkiSearchTab>(initialTab);
+	const [internalTab, setInternalTab] = useState<PakkiSearchTab>(() => savedSession?.activeTab ?? initialTab);
 	const [externalQueryState, setExternalQueryState] = useState({ query: resolvedQuery, seq: 0 });
 	const lastSelfNavigatedPathRef = useRef<string | null>(null);
 	const prevExternalQueryRef = useRef(resolvedQuery);
-	const latestDraftQueryRef = useRef(resolvedQuery);
+	const latestDraftQueryRef = useRef(
+		(savedSession?.activeTab === 'user' ? savedSession.user?.searchQuery : savedSession?.note?.searchQuery) ?? resolvedQuery,
+	);
+	const noteSnapshotGetterRef = useRef<(() => StoredNotePanelState) | null>(null);
+	const userSnapshotGetterRef = useRef<(() => StoredUserPanelState) | null>(null);
 
 	const activeTab = propTab ?? propType ?? internalTab;
+	const activeTabRef = useRef(activeTab);
+	activeTabRef.current = activeTab;
+
+	const registerNoteSnapshotGetter = useCallback((getter: (() => StoredNotePanelState) | null) => {
+		noteSnapshotGetterRef.current = getter;
+	}, []);
+	const registerUserSnapshotGetter = useCallback((getter: (() => StoredUserPanelState) | null) => {
+		userSnapshotGetterRef.current = getter;
+	}, []);
+
+	const persistSearchSession = useCallback((targetKey = activeHistoryKeyRef.current) => {
+		if (!targetKey) return;
+		const existing = readSearchHistorySession(targetKey);
+		const note = noteSnapshotGetterRef.current?.() ?? existing?.note;
+		const user = userSnapshotGetterRef.current?.() ?? existing?.user;
+		if (!note && !user) return;
+		writeSearchHistorySession(targetKey, {
+			cacheVersion: getPakkiTimelineCacheVersion(),
+			activeTab: activeTabRef.current,
+			note,
+			user,
+		});
+	}, []);
+
+	const invalidateCurrentHistorySession = useCallback(() => {
+		const key = activeHistoryKeyRef.current;
+		if (key) {
+			searchHistoryCache.delete(key);
+		}
+	}, []);
+
+	const resetSearchScroll = useCallback(() => {
+		const root = pageRootRef.current;
+		if (root) {
+			const container = getPakkiScrollContainer(root);
+			scrollPakkiToTop(root, { behavior: 'instant' });
+			if (container == null && typeof window !== 'undefined' && window.scrollY > 0) {
+				window.scrollTo({ top: 0, behavior: 'instant' });
+			}
+		} else if (typeof window !== 'undefined' && window.scrollY > 0) {
+			window.scrollTo({ top: 0, behavior: 'instant' });
+		}
+	}, []);
+
+	useLayoutEffect(() => {
+		if (typeof window === 'undefined') return undefined;
+		activeHistoryKeyRef.current = getExplicitPakkiHistoryKey();
+		const onHistoryKeyChange = () => {
+			activeHistoryKeyRef.current = getExplicitPakkiHistoryKey();
+		};
+		const onBeforeHistorySave = () => {
+			persistSearchSession(activeHistoryKeyRef.current);
+		};
+		const onPopState = () => {
+			const nextKey = getExplicitPakkiHistoryKey();
+			if (nextKey === activeHistoryKeyRef.current) return;
+			activeHistoryKeyRef.current = nextKey;
+			const restored = readSearchHistorySession(nextKey);
+			if (restored) {
+				if (propTab === undefined && propType === undefined) {
+					setInternalTab(restored.activeTab);
+				}
+				const restoredDraft = restored.activeTab === 'user'
+					? restored.user?.searchQuery
+					: restored.note?.searchQuery;
+				if (restoredDraft !== undefined) {
+					latestDraftQueryRef.current = restoredDraft;
+				}
+				setSessionEpoch((n) => n + 1);
+			}
+		};
+		window.addEventListener('pakki:history-key-change', onHistoryKeyChange);
+		window.addEventListener('pakki:before-history-save', onBeforeHistorySave);
+		window.addEventListener('popstate', onPopState);
+		return () => {
+			window.removeEventListener('pakki:history-key-change', onHistoryKeyChange);
+			window.removeEventListener('pakki:before-history-save', onBeforeHistorySave);
+			window.removeEventListener('popstate', onPopState);
+			persistSearchSession(activeHistoryKeyRef.current);
+		};
+	}, [persistSearchSession, propTab, propType]);
 
 	useEffect(() => {
 		if (propQuery !== undefined && propQuery !== prevExternalQueryRef.current) {
@@ -740,12 +1126,14 @@ export function PakkiSearchPage({
 		const nextTab = normalizeSearchTab(nextRaw);
 		if (propTab === undefined && propType === undefined) setInternalTab(nextTab);
 		onTabChange?.(nextTab);
+		invalidateCurrentHistorySession();
+		resetSearchScroll();
 		const preservedQuery = latestDraftQueryRef.current;
 		if (preservedQuery !== externalQueryState.query) {
 			setExternalQueryState((prev) => ({ query: preservedQuery, seq: prev.seq + 1 }));
 		}
 		syncSearchUrl({ tab: nextTab, query: preservedQuery, origin: resolvedOrigin });
-	}, [externalQueryState.query, onTabChange, propTab, propType, resolvedOrigin, syncSearchUrl]);
+	}, [externalQueryState.query, invalidateCurrentHistorySession, onTabChange, propTab, propType, resetSearchScroll, resolvedOrigin, syncSearchUrl]);
 
 	const metadata = useMemo(() => ({ title: pakkiI18n.ts.search, icon: 'ti ti-search' }), []);
 	usePakkiPageMetadata(metadata);
@@ -766,26 +1154,40 @@ export function PakkiSearchPage({
 		swipable: true,
 		onTabChange: handleTabChange,
 	},
-	h('div', { className: '_spacer', style: { ['--MI_SPACER-w' as string]: '800px' } },
+	h('div', {
+		ref: pageRootRef,
+		className: '_spacer',
+		style: { ['--MI_SPACER-w' as string]: '800px' },
+	},
 		activeTab === 'note'
 			? notesSearchAvailable
 				? h(SearchNotePanel, {
+					key: `note:${sessionEpoch}`,
 					initialQuery: externalQueryState.query,
 					externalQuery: externalQueryState.query,
 					externalQuerySeq: externalQueryState.seq,
 					userId: resolvedUserId,
 					username: resolvedUsername,
 					host: resolvedHost,
+					savedState: savedSession?.note,
+					registerSnapshotGetter: registerNoteSnapshotGetter,
+					onInvalidateHistorySession: invalidateCurrentHistorySession,
+					onResetScroll: resetSearchScroll,
 					onQueryChange: handleDraftQueryChange,
 					onSyncUrl: syncSearchUrl,
 				})
 				: h(PakkiInfo, { warn: true }, pakkiI18n.ts.notesSearchNotAvailable)
 			: usersSearchAvailable
 				? h(SearchUserPanel, {
+					key: `user:${sessionEpoch}`,
 					initialQuery: externalQueryState.query,
 					externalQuery: externalQueryState.query,
 					externalQuerySeq: externalQueryState.seq,
 					initialOrigin: resolvedOrigin,
+					savedState: savedSession?.user,
+					registerSnapshotGetter: registerUserSnapshotGetter,
+					onInvalidateHistorySession: invalidateCurrentHistorySession,
+					onResetScroll: resetSearchScroll,
 					onQueryChange: handleDraftQueryChange,
 					onSyncUrl: syncSearchUrl,
 				})

@@ -19,7 +19,18 @@ import {
 	PakkiExplorePage,
 	PakkiSearchPage,
 	PakkiTagPage,
+	clearPakkiSearchHistoryCacheForTest,
 } from '../src/pages/discovery/index.js';
+import { clearPakkiPaginatorHistoryCache } from '../src/pages/shared/use-pakki-paginator.js';
+import {
+	bindShellScrollElement,
+	clearPakkiRouterScrollCacheForTest,
+	commitRouteScroll,
+	getCurrentFullPath,
+	goBack,
+	initRouter,
+	navigateTo,
+} from '../src/runtime/router.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type {
 	PakkiBridge,
@@ -360,6 +371,10 @@ describe('Pakki Discovery Pages', () => {
 		for (const el of containers.splice(0)) el.remove();
 		clearPakkiOverlaysForTest();
 		clearPakkiEntityStore();
+		clearPakkiSearchHistoryCacheForTest();
+		clearPakkiPaginatorHistoryCache();
+		clearPakkiRouterScrollCacheForTest();
+		bindShellScrollElement(null);
 		resetPakkiApiRuntime();
 		setPakkiMotionEnabledGetter(null);
 		vi.restoreAllMocks();
@@ -1246,6 +1261,373 @@ describe('Pakki Discovery Pages', () => {
 			} finally {
 				clearPakkiPaginatorHistoryCache();
 				window.history.replaceState(prevState, '');
+			}
+		});
+
+		it('preserves filtered multi-page note search results and restores shell scrollTop on Back', async () => {
+			initRouter();
+			const prevState = window.history.state;
+			const prevPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+			const rowHeight = 140;
+			const makeBatch = (pageIdx: number) => Array.from({ length: 10 }, (_, idx) => {
+				const num = 20 - (pageIdx * 10 + idx);
+				return makeNote({
+					id: `ns-${String(num).padStart(2, '0')}`,
+					text: `Filtered note #${num}`,
+				});
+			});
+
+			let noteSearchCalls = 0;
+			const noteSearchParams: Array<Record<string, unknown> | undefined> = [];
+			installApiMock((endpoint, params) => {
+				if (endpoint === 'notes/search') {
+					noteSearchCalls += 1;
+					noteSearchParams.push(params);
+					if (!params?.untilId) return makeBatch(0);
+					if (params.untilId === 'ns-11') return makeBatch(1);
+				}
+				return [];
+			});
+
+			const makeLiveBridge = (fullPath: string) => makeTestBridge(
+				{ fullPath, enableInfiniteScroll: false, federation: 'all', noteSearchableScope: 'global' },
+				{ navigate: (path, opts) => navigateTo(path, opts) },
+			).bridge;
+
+			const shellEl = window.document.createElement('div');
+			shellEl.setAttribute('data-pakki-shell', 'true');
+			shellEl.style.overflowY = 'auto';
+			shellEl.style.height = '600px';
+			Object.defineProperty(shellEl, 'clientHeight', { value: 600, configurable: true });
+			Object.defineProperty(shellEl, 'scrollHeight', { value: 3600, configurable: true });
+			shellEl.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
+			window.document.body.appendChild(shellEl);
+			containers.push(shellEl);
+			const root = createRoot(shellEl);
+			roots.push(root);
+
+			const attachVirtualGeometry = () => {
+				const vlist = shellEl.querySelector<HTMLElement>('[data-virtual-list]');
+				if (!vlist) return;
+				const headerHeight = 200;
+				const total = Number(vlist.getAttribute('data-total-items') ?? '0');
+				vlist.getBoundingClientRect = () => new DOMRect(0, headerHeight - shellEl.scrollTop, 600, total * rowHeight);
+				const rows = Array.from(vlist.querySelectorAll<HTMLElement>('[data-virtual-item]'));
+				rows.forEach((row) => {
+					const id = row.getAttribute('data-virtual-item') ?? '';
+					const num = Number.parseInt(id.replace('ns-', ''), 10);
+					const index = Number.isFinite(num) ? 20 - num : 0;
+					row.getBoundingClientRect = () => new DOMRect(0, headerHeight + index * rowHeight - shellEl.scrollTop, 600, rowHeight);
+				});
+			};
+
+			try {
+				bindShellScrollElement(shellEl, { deferRouteScroll: true });
+				navigateTo('/search?q=cat');
+				const initialPath = getCurrentFullPath();
+				await act(async () => {
+					root.render(withProviders(createElement(PakkiSearchPage), makeLiveBridge(initialPath)));
+				});
+				commitRouteScroll(initialPath);
+				await flushMicrotasks();
+				expect(noteSearchCalls).toBe(1);
+
+				const optionsToggle = Array.from(shellEl.querySelectorAll<HTMLButtonElement>('button'))
+					.find((b) => b.textContent?.includes('Options'));
+				await act(async () => {
+					optionsToggle?.click();
+				});
+				const localRadio = Array.from(shellEl.querySelectorAll<HTMLElement>('[role="radio"]'))
+					.find((b) => b.textContent?.trim() === 'Local');
+				expect(localRadio).toBeDefined();
+				await act(async () => {
+					localRadio?.click();
+				});
+				const submitBtn = Array.from(shellEl.querySelectorAll<HTMLButtonElement>('button'))
+					.find((b) => b.textContent?.trim() === 'Search');
+				await act(async () => {
+					submitBtn?.click();
+				});
+				const replacedPath = getCurrentFullPath();
+				await act(async () => {
+					root.render(withProviders(createElement(PakkiSearchPage), makeLiveBridge(replacedPath)));
+				});
+				commitRouteScroll(replacedPath);
+				await flushMicrotasks();
+				expect(noteSearchCalls).toBe(2);
+				expect(noteSearchParams.at(-1)?.host).toBe('.');
+
+				const moreBtn = shellEl.querySelector<HTMLButtonElement>('[data-pakki-infinite-sentinel] button')!;
+				await act(async () => {
+					moreBtn.click();
+				});
+				await flushMicrotasks();
+				expect(noteSearchCalls).toBe(3);
+				expect(shellEl.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('20');
+
+				attachVirtualGeometry();
+				await act(async () => {
+					shellEl.scrollTop = 1320;
+					shellEl.dispatchEvent(new window.Event('scroll'));
+					await new Promise((r) => window.requestAnimationFrame(r));
+				});
+				attachVirtualGeometry();
+				expect(shellEl.scrollTop).toBe(1320);
+
+				navigateTo('/notes/ns-09');
+				await act(async () => {
+					root.render(createElement('div', null, 'note detail'));
+				});
+				commitRouteScroll('/notes/ns-09');
+				expect(shellEl.scrollTop).toBe(0);
+
+				const popDone = new Promise<void>((resolve) => {
+					window.addEventListener('popstate', () => resolve(), { once: true });
+				});
+				goBack();
+				await popDone;
+				const backPath = getCurrentFullPath();
+				await act(async () => {
+					root.render(withProviders(createElement(PakkiSearchPage), makeLiveBridge(backPath)));
+				});
+				attachVirtualGeometry();
+				commitRouteScroll(backPath);
+				await act(async () => {
+					await new Promise((r) => window.requestAnimationFrame(r));
+				});
+				await flushMicrotasks();
+
+				expect(noteSearchCalls).toBe(3);
+				expect(shellEl.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('20');
+				const restoredLocalRadio = Array.from(shellEl.querySelectorAll<HTMLElement>('[role="radio"]'))
+					.find((b) => b.textContent?.trim() === 'Local');
+				expect(restoredLocalRadio?.getAttribute('aria-checked')).toBe('true');
+				expect(shellEl.scrollTop).toBe(1320);
+			} finally {
+				bindShellScrollElement(null);
+				window.history.replaceState(prevState, '', prevPath);
+			}
+		});
+
+		it('preserves paginated user search results and restores shell scrollTop on Back', async () => {
+			initRouter();
+			const prevState = window.history.state;
+			const prevPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+			const rowHeight = 120;
+			let userSearchCalls = 0;
+			installApiMock((endpoint, params) => {
+				if (endpoint === 'users/search') {
+					userSearchCalls += 1;
+					const offset = typeof params?.offset === 'number' ? params.offset : 0;
+					return Array.from({ length: 10 }, (_, idx) => {
+						const num = offset + idx + 1;
+						return makeUserDetailed({
+							id: `u-${String(num).padStart(2, '0')}`,
+							username: `alice${num}`,
+							name: `Alice ${num}`,
+						});
+					});
+				}
+				return [];
+			});
+
+			const makeLiveBridge = (fullPath: string) => makeTestBridge(
+				{ fullPath, enableInfiniteScroll: false, federation: 'all' },
+				{ navigate: (path, opts) => navigateTo(path, opts) },
+			).bridge;
+
+			const shellEl = window.document.createElement('div');
+			shellEl.setAttribute('data-pakki-shell', 'true');
+			shellEl.style.overflowY = 'auto';
+			shellEl.style.height = '600px';
+			Object.defineProperty(shellEl, 'clientHeight', { value: 600, configurable: true });
+			Object.defineProperty(shellEl, 'scrollHeight', { value: 3000, configurable: true });
+			shellEl.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
+			window.document.body.appendChild(shellEl);
+			containers.push(shellEl);
+			const root = createRoot(shellEl);
+			roots.push(root);
+
+			const attachUserGeometry = () => {
+				const headerHeight = 180;
+				const cards = Array.from(shellEl.querySelectorAll<HTMLElement>('[data-pakki-user-card]'));
+				cards.forEach((card, idx) => {
+					card.getBoundingClientRect = () => new DOMRect(0, headerHeight + idx * rowHeight - shellEl.scrollTop, 600, rowHeight);
+				});
+			};
+
+			try {
+				bindShellScrollElement(shellEl, { deferRouteScroll: true });
+				navigateTo('/search?tab=user&q=alice');
+				const initialPath = getCurrentFullPath();
+				await act(async () => {
+					root.render(withProviders(createElement(PakkiSearchPage), makeLiveBridge(initialPath)));
+				});
+				commitRouteScroll(initialPath);
+				await flushMicrotasks();
+				expect(userSearchCalls).toBe(1);
+
+				const moreBtn = Array.from(shellEl.querySelectorAll<HTMLButtonElement>('button'))
+					.find((b) => /load more/i.test(b.textContent ?? ''))!;
+				await act(async () => {
+					moreBtn.click();
+				});
+				await flushMicrotasks();
+				expect(userSearchCalls).toBe(2);
+				expect(shellEl.querySelectorAll('[data-pakki-user-card]')).toHaveLength(20);
+
+				attachUserGeometry();
+				await act(async () => {
+					shellEl.scrollTop = 840;
+					shellEl.dispatchEvent(new window.Event('scroll'));
+				});
+				expect(shellEl.scrollTop).toBe(840);
+
+				navigateTo('/@alice8');
+				await act(async () => {
+					root.render(createElement('div', null, 'profile'));
+				});
+				commitRouteScroll('/@alice8');
+				expect(shellEl.scrollTop).toBe(0);
+
+				const popDone = new Promise<void>((resolve) => {
+					window.addEventListener('popstate', () => resolve(), { once: true });
+				});
+				goBack();
+				await popDone;
+				const backPath = getCurrentFullPath();
+				await act(async () => {
+					root.render(withProviders(createElement(PakkiSearchPage), makeLiveBridge(backPath)));
+				});
+				attachUserGeometry();
+				commitRouteScroll(backPath);
+				await act(async () => {
+					await new Promise((r) => window.requestAnimationFrame(r));
+				});
+				await flushMicrotasks();
+
+				expect(userSearchCalls).toBe(2);
+				expect(shellEl.querySelectorAll('[data-pakki-user-card]')).toHaveLength(20);
+				expect(shellEl.scrollTop).toBe(840);
+			} finally {
+				bindShellScrollElement(null);
+				window.history.replaceState(prevState, '', prevPath);
+			}
+		});
+
+		it('resets scrollTop to 0 on new query submit, filter change, tab switch, and manual reload', async () => {
+			initRouter();
+			const prevState = window.history.state;
+			const prevPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+			installApiMock((endpoint) => {
+				if (endpoint === 'notes/search') {
+					return Array.from({ length: 10 }, (_, idx) => makeNote({ id: `r-${idx}`, text: `Hit ${idx}` }));
+				}
+				if (endpoint === 'users/search') {
+					return Array.from({ length: 10 }, (_, idx) => makeUserDetailed({ id: `ru-${idx}`, username: `u${idx}` }));
+				}
+				return [];
+			});
+
+			const makeLiveBridge = (fullPath: string) => makeTestBridge(
+				{ fullPath, enableInfiniteScroll: false, federation: 'all', noteSearchableScope: 'global' },
+				{ navigate: (path, opts) => navigateTo(path, opts) },
+			).bridge;
+
+			const shellEl = window.document.createElement('div');
+			shellEl.setAttribute('data-pakki-shell', 'true');
+			shellEl.style.overflowY = 'auto';
+			shellEl.style.height = '600px';
+			Object.defineProperty(shellEl, 'clientHeight', { value: 600, configurable: true });
+			Object.defineProperty(shellEl, 'scrollHeight', { value: 3000, configurable: true });
+			shellEl.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
+			shellEl.scroll = (opts?: ScrollToOptions | number, y?: number) => {
+				if (typeof opts === 'number') shellEl.scrollTop = y ?? opts;
+				else if (opts?.top != null) shellEl.scrollTop = opts.top;
+			};
+			window.document.body.appendChild(shellEl);
+			containers.push(shellEl);
+			const root = createRoot(shellEl);
+			roots.push(root);
+
+			try {
+				bindShellScrollElement(shellEl, { deferRouteScroll: true });
+				navigateTo('/search?q=first');
+				const initialPath = getCurrentFullPath();
+				await act(async () => {
+					root.render(withProviders(createElement(PakkiSearchPage), makeLiveBridge(initialPath)));
+				});
+				commitRouteScroll(initialPath);
+				await flushMicrotasks();
+
+				const setNativeValue = (el: HTMLInputElement, value: string) => {
+					const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+					setter?.call(el, value);
+					el.dispatchEvent(new window.Event('input', { bubbles: true }));
+				};
+
+				shellEl.scrollTop = 900;
+				const searchInput = shellEl.querySelector<HTMLInputElement>('input[type="search"]')!;
+				await act(async () => {
+					setNativeValue(searchInput, 'second');
+				});
+				const submitBtn = Array.from(shellEl.querySelectorAll<HTMLButtonElement>('button'))
+					.find((b) => b.textContent?.trim() === 'Search')!;
+				await act(async () => {
+					submitBtn.click();
+				});
+				await flushMicrotasks();
+				expect(shellEl.scrollTop).toBe(0);
+
+				shellEl.scrollTop = 900;
+				const reloadBtn = shellEl.querySelector<HTMLButtonElement>('[data-pakki-pagination-control] button')!;
+				await act(async () => {
+					reloadBtn.click();
+				});
+				await flushMicrotasks();
+				expect(shellEl.scrollTop).toBe(0);
+
+				shellEl.scrollTop = 900;
+				const optionsToggle = Array.from(shellEl.querySelectorAll<HTMLButtonElement>('button'))
+					.find((b) => b.textContent?.includes('Options'));
+				await act(async () => {
+					optionsToggle?.click();
+				});
+				const localRadio = Array.from(shellEl.querySelectorAll<HTMLElement>('[role="radio"]'))
+					.find((b) => b.textContent?.trim() === 'Local');
+				expect(localRadio).toBeDefined();
+				await act(async () => {
+					localRadio?.click();
+				});
+				await act(async () => {
+					submitBtn.click();
+				});
+				await flushMicrotasks();
+				expect(shellEl.scrollTop).toBe(0);
+
+				shellEl.scrollTop = 900;
+				const usersTab = Array.from(shellEl.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+					.find((b) => b.textContent?.trim() === 'Users')
+					?? Array.from(shellEl.querySelectorAll<HTMLButtonElement>('button'))
+						.find((b) => b.textContent?.trim() === 'Users');
+				await act(async () => {
+					usersTab?.click();
+				});
+				await flushMicrotasks();
+				expect(shellEl.scrollTop).toBe(0);
+
+				shellEl.scrollTop = 900;
+				const localOriginRadio = Array.from(shellEl.querySelectorAll<HTMLElement>('[role="radio"]'))
+					.find((b) => b.textContent?.trim() === 'Local');
+				expect(localOriginRadio).toBeDefined();
+				await act(async () => {
+					localOriginRadio?.click();
+				});
+				await flushMicrotasks();
+				expect(shellEl.scrollTop).toBe(0);
+			} finally {
+				bindShellScrollElement(null);
+				window.history.replaceState(prevState, '', prevPath);
 			}
 		});
 	});

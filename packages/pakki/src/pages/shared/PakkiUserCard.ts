@@ -315,6 +315,7 @@ export function PakkiFollowButton({
 
 export type PakkiUserCardProps = {
 	user: Misskey.entities.UserDetailed;
+	scrollAnchorId?: string;
 	className?: string;
 	style?: CSSProperties;
 	onNavigate?: (path: string) => void;
@@ -323,6 +324,7 @@ export type PakkiUserCardProps = {
 
 export function PakkiUserCard({
 	user,
+	scrollAnchorId,
 	className,
 	style,
 	onNavigate,
@@ -371,6 +373,7 @@ export function PakkiUserCard({
 		className: cx('_panel', styles.userCard, className),
 		style,
 		'data-pakki-user-card': user.id,
+		'data-scroll-anchor': scrollAnchorId,
 	},
 	h('div', {
 		className: styles.userCardBanner,
@@ -444,6 +447,7 @@ export function PakkiUserCard({
 
 export type PakkiUserCardMiniProps = {
 	user: Misskey.entities.UserLite;
+	scrollAnchorId?: string;
 	sub?: ReactNode;
 	children?: ReactNode;
 	link?: boolean;
@@ -458,6 +462,7 @@ export type PakkiUserCardMiniProps = {
 
 export function PakkiUserCardMini({
 	user,
+	scrollAnchorId,
 	sub,
 	children,
 	link = false,
@@ -519,6 +524,7 @@ export function PakkiUserCardMini({
 			className: cx(styles.userMiniRoot, styles.userMiniClickable, className),
 			style,
 			'data-pakki-user-card-mini': user.id,
+			'data-scroll-anchor': scrollAnchorId,
 			onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 				if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0) {
 					ev.preventDefault();
@@ -538,6 +544,7 @@ export function PakkiUserCardMini({
 		className: cx(styles.userMiniRoot, onClick && styles.userMiniClickable, className),
 		style,
 		'data-pakki-user-card-mini': user.id,
+		'data-scroll-anchor': scrollAnchorId,
 		onClick,
 	}, body);
 }
@@ -600,8 +607,8 @@ export function PakkiUserList<T extends { id: string; createdAt?: string } = Mis
 			paginator.items.map((item) => {
 				const user = extract(item);
 				return mini
-					? h(PakkiUserCardMini, { key: item.id, user, link: true, onNavigate })
-					: h(PakkiUserCard, { key: item.id, user, onNavigate });
+					? h(PakkiUserCardMini, { key: item.id, user, scrollAnchorId: item.id, link: true, onNavigate })
+					: h(PakkiUserCard, { key: item.id, user, scrollAnchorId: item.id, onNavigate });
 			}),
 		),
 		paginator.canFetchOlder && h('div', { className: styles.userListMoreWrap },
