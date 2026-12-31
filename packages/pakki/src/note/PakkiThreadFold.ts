@@ -4,11 +4,20 @@
  */
 
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { subscribePakkiNoteDeleted } from '../core/entity-store.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiNoteSub } from './PakkiNoteSub.js';
 import { usePakkiNoteContext } from './note-context.js';
-import { fetchPakkiThreadConversation, getPakkiThreadConversation } from './pakki-note-actions.js';
+import {
+	PAKKI_CONVERSATION_STEP_LIMIT,
+	fetchPakkiThreadConversation,
+	getPakkiThreadConversation,
+	isPakkiConversationParentExhausted,
+	markPakkiConversationParentExhausted,
+	prependPakkiThreadConversationAncestors,
+	usePakkiUpwardScrollAnchor,
+} from './pakki-note-actions.js';
 import {
 	PAKKI_THREAD_FOLD_EXPAND_MS,
 	PAKKI_THREAD_MORPH_MAX_AVATARS,
@@ -105,21 +114,44 @@ export function PakkiThreadFold({
 
 	const [loading, setLoading] = useState(false);
 	const [failed, setFailed] = useState(false);
+	const [visibleLimit, setVisibleLimit] = useState(PAKKI_CONVERSATION_STEP_LIMIT);
+	const [loadingMore, setLoadingMore] = useState(false);
+	const [failedMore, setFailedMore] = useState(false);
+	const [exhaustedEpoch, setExhaustedEpoch] = useState(0);
 	const request = useRef(0);
+	const moreRequest = useRef(0);
 
 	useLayoutEffect(() => {
 		setLoading(false);
 		setFailed(false);
+		setVisibleLimit(PAKKI_CONVERSATION_STEP_LIMIT);
+		setLoadingMore(false);
+		setFailedMore(false);
 		setLoadedConversation(fetchNoteId ? getPakkiThreadConversation(fetchNoteId) : null);
-		return () => { request.current++; };
+		return () => {
+			request.current++;
+			moreRequest.current++;
+		};
 	}, [fetchNoteId, foldIdentityKey]);
 
 	useLayoutEffect(() => noteCtx?.subscribeRouteChange?.(() => {
 		request.current++;
+		moreRequest.current++;
 		setLoading(false);
+		setLoadingMore(false);
 	}), [noteCtx?.subscribeRouteChange]);
 
-	const displayNotes = useMemo<Misskey.entities.Note[]>(() => sliceFoldDisplayNotes({
+	useLayoutEffect(() => {
+		if (!fetchNoteId) return undefined;
+		return subscribePakkiNoteDeleted((deletedId) => {
+			setLoadedConversation((prev) => {
+				if (!prev || !prev.some((n) => n.id === deletedId)) return prev;
+				return prev.filter((n) => n.id !== deletedId);
+			});
+		});
+	}, [fetchNoteId]);
+
+	const allFoldNotes = useMemo<Misskey.entities.Note[]>(() => sliceFoldDisplayNotes({
 		hasInlineNotes,
 		inlineNotes,
 		loadedConversation,
@@ -127,6 +159,31 @@ export function PakkiThreadFold({
 		lowerBoundId,
 		excludeIds,
 	}), [excludeIds, hasInlineNotes, inlineNotes, loadedConversation, lowerBoundId, upperBoundId]);
+
+	const displayNotes = useMemo<Misskey.entities.Note[]>(() => (
+		allFoldNotes.slice(-visibleLimit)
+	), [allFoldNotes, visibleLimit]);
+
+	const bufferedEarlierCount = Math.max(0, allFoldNotes.length - displayNotes.length);
+	const oldestFoldNote = allFoldNotes[0] ?? null;
+	const canFetchRemoteEarlier = useMemo(() => (
+		!mock
+		&& !hasInlineNotes
+		&& Boolean(fetchNoteId)
+		&& oldestFoldNote != null
+		&& oldestFoldNote.replyId != null
+		&& (upperBoundId == null || oldestFoldNote.replyId !== upperBoundId)
+		&& !isPakkiConversationParentExhausted(oldestFoldNote.id)
+	), [exhaustedEpoch, fetchNoteId, hasInlineNotes, mock, oldestFoldNote, upperBoundId]);
+	const hasMoreAbove = bufferedEarlierCount > 0 || canFetchRemoteEarlier;
+	const hasMoreAboveRef = useRef(hasMoreAbove);
+	hasMoreAboveRef.current = hasMoreAbove;
+	const foldExhaustedEmpty = !hasInlineNotes && loadedConversation != null && allFoldNotes.length === 0 && !canFetchRemoteEarlier;
+
+	const captureBeforeUpwardInsert = usePakkiUpwardScrollAnchor(
+		() => stageWrapRef.current,
+		`${displayNotes.length}:${displayNotes[0]?.id ?? ''}`,
+	);
 
 	const morphAvatarUrls = useMemo<Array<string | null>>(() => (
 		PAKKI_THREAD_MORPH_SLOTS.map((idx) => {
@@ -160,11 +217,12 @@ export function PakkiThreadFold({
 						spineRef.current.style.transform = `scaleY(${state.foldSpineScale.toFixed(4)})`;
 						spineRef.current.style.opacity = state.foldSpineOpacity.toFixed(3);
 					}
-					if (state.rootLineScale !== previousScale) {
-						previousScale = state.rootLineScale;
+					const effectiveRootScale = hasMoreAboveRef.current ? 0 : state.rootLineScale;
+					if (effectiveRootScale !== previousScale) {
+						previousScale = effectiveRootScale;
 						onLineProgress?.({
-							connected: state.rootLineScale > 0.001,
-							scale: state.rootLineScale,
+							connected: effectiveRootScale > 0.001,
+							scale: effectiveRootScale,
 						});
 					}
 
@@ -203,8 +261,22 @@ export function PakkiThreadFold({
 				},
 			};
 		},
-		open => onLineProgress?.({ connected: open, scale: open ? 1 : 0 }),
+		open => {
+			const connected = open && !hasMoreAboveRef.current;
+			onLineProgress?.({ connected, scale: connected ? 1 : 0 });
+		},
 	);
+
+	useLayoutEffect(() => {
+		if (foldExhaustedEmpty) {
+			onLineProgress?.({ connected: false, scale: 0 });
+			return;
+		}
+		if (expanded && !animating) {
+			const connected = !hasMoreAbove && displayNotes.length > 0;
+			onLineProgress?.({ connected, scale: connected ? 1 : 0 });
+		}
+	}, [animating, displayNotes.length, expanded, foldExhaustedEmpty, hasMoreAbove, onLineProgress]);
 
 	const handleToggle = async () => {
 		if (loading) {
@@ -221,6 +293,18 @@ export function PakkiThreadFold({
 				const notes = await fetchPakkiThreadConversation(fetchNoteId, noteCtx?.fetchThreadConversation);
 				if (token !== request.current) return;
 				setLoadedConversation(notes);
+				const nextFoldNotes = sliceFoldDisplayNotes({
+					hasInlineNotes,
+					inlineNotes,
+					loadedConversation: notes,
+					upperBoundId,
+					lowerBoundId,
+					excludeIds,
+				});
+				if (nextFoldNotes.length === 0) {
+					setExhaustedEpoch((n) => n + 1);
+					return;
+				}
 			} catch {
 				if (token === request.current) setFailed(true);
 				return;
@@ -231,7 +315,55 @@ export function PakkiThreadFold({
 		toggle();
 	};
 
-	const replyCount = Math.max(0, Math.floor(displayNotes.length));
+	const handleLoadMoreAbove = async () => {
+		if (loadingMore) {
+			moreRequest.current++;
+			setLoadingMore(false);
+			return;
+		}
+		const nextTarget = displayNotes.length + PAKKI_CONVERSATION_STEP_LIMIT;
+		if (allFoldNotes.length >= nextTarget || !canFetchRemoteEarlier || !oldestFoldNote) {
+			setFailedMore(false);
+			captureBeforeUpwardInsert();
+			setVisibleLimit(Math.min(allFoldNotes.length, nextTarget));
+			return;
+		}
+		const token = ++moreRequest.current;
+		setLoadingMore(true);
+		setFailedMore(false);
+		try {
+			const older = await fetchPakkiThreadConversation(oldestFoldNote.id, noteCtx?.fetchThreadConversation);
+			if (token !== moreRequest.current) return;
+			const existingIds = new Set((loadedConversation ?? []).map((n) => n.id));
+			if (fetchNoteId) existingIds.add(fetchNoteId);
+			const fresh = older.filter((n) => !existingIds.has(n.id));
+			if (fresh.length === 0) {
+				markPakkiConversationParentExhausted(oldestFoldNote.id);
+				if (bufferedEarlierCount > 0) {
+					captureBeforeUpwardInsert();
+					setVisibleLimit(allFoldNotes.length);
+				}
+				setExhaustedEpoch((n) => n + 1);
+				return;
+			}
+			const merged = fetchNoteId
+				? prependPakkiThreadConversationAncestors(fetchNoteId, older)
+				: [...fresh, ...(loadedConversation ?? [])];
+			captureBeforeUpwardInsert();
+			setLoadedConversation(merged);
+			setVisibleLimit(nextTarget);
+		} catch {
+			if (token === moreRequest.current) setFailedMore(true);
+		} finally {
+			if (token === moreRequest.current) setLoadingMore(false);
+		}
+	};
+
+	if (foldExhaustedEmpty) {
+		return null;
+	}
+
+	const replyCount = Math.max(0, Math.floor(expanded ? displayNotes.length : allFoldNotes.length));
 	const toggleLabel = loading ? pakkiI18n.ts._pakki.cancelThreadLoad
 		: failed ? pakkiI18n.ts._pakki.retryThreadLoad
 		: replyCount > 0 ? (
@@ -240,6 +372,10 @@ export function PakkiThreadFold({
 				: (replyCount === 1 ? pakkiI18n.ts._pakki.expandCollapsedNotesOne : pakkiI18n.tsx._pakki.expandCollapsedNotes({ n: replyCount }))
 		)
 		: expanded ? pakkiI18n.ts._pakki.collapseThread : pakkiI18n.ts._pakki.expandThread;
+
+	const loadMoreLabel = loadingMore ? pakkiI18n.ts._pakki.cancelThreadLoad
+		: failedMore ? pakkiI18n.ts._pakki.retryThreadLoad
+		: pakkiI18n.ts._pakki.loadMoreThread;
 
 	const showIdleDots = !expanded && !animating;
 
@@ -333,6 +469,23 @@ export function PakkiThreadFold({
 		ref: innerRef,
 		className: styles.threadMiddleInner,
 	},
+	(hasMoreAbove || loadingMore || failedMore) && h('div', {
+		className: styles.loadMoreRow,
+	},
+	h('button', {
+		type: 'button',
+		className: actionStyles.action,
+		'data-pakki-thread-load-more': 'true',
+		'aria-busy': loadingMore,
+		onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+			ev.stopPropagation();
+			void handleLoadMoreAbove();
+		},
+	},
+	h('i', { className: cx('ti ti-chevrons-up', actionStyles.chevron), 'aria-hidden': true }),
+	h('span', null, loadMoreLabel),
+	),
+	),
 	displayNotes.map((mid, idx) => h('div', {
 		key: mid.id,
 		ref: (el: HTMLDivElement | null) => { rowWrapRefs.current[idx] = el; },

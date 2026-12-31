@@ -14335,6 +14335,10 @@ export interface Locale extends ILocale {
          */
         "expandThread": string;
         /**
+         * さらに前の投稿を読み込む
+         */
+        "loadMoreThread": string;
+        /**
          * 読み込みを中止
          */
         "cancelThreadLoad": string;

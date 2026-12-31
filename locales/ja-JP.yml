@@ -3829,6 +3829,7 @@ _pakki:
   preferenceSyncToggleFailed: "同期設定を変更できませんでした。もう一度お試しください。"
   preferenceSyncSaveFailed: "この端末に保存しました。他の端末にはまだ同期されていません。"
   expandThread: "前の投稿を読み込む"
+  loadMoreThread: "さらに前の投稿を読み込む"
   cancelThreadLoad: "読み込みを中止"
   retryThreadLoad: "前の投稿を再読み込み"
   collapseThread: "スレッドを閉じる"

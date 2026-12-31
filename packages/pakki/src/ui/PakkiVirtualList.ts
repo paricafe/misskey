@@ -587,6 +587,45 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		}
 	}, [applyScrollDeltaNow, cancelInitialFlowStep, items, layout, measureViewport, overscan, range, reversed, suspended]);
 
+	useLayoutEffect(() => {
+		if (suspended) return;
+		const root = rootRef.current;
+		if (!root) return;
+		const onVirtualListAnchorShift = (rawEv: Event) => {
+			const ev = rawEv as CustomEvent<{ itemId?: string; delta?: number }>;
+			const delta = ev.detail?.delta;
+			if (typeof delta !== 'number' || !Number.isFinite(delta) || Math.abs(delta) <= 0.5) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			if (!scrollContainerRef.current) {
+				scrollContainerRef.current = getPakkiScrollContainer(root.parentElement);
+			}
+			const itemId = ev.detail?.itemId;
+			let changed = false;
+			if (itemId) {
+				const itemEl = itemElsRef.current.get(itemId);
+				if (itemEl) {
+					const r = itemEl.getBoundingClientRect();
+					if (r.width > 0 || r.height > 0) {
+						estimatedInScrollRef.current?.delete(itemId);
+						initialFlowUntilRef.current.delete(itemId);
+						changed = layout.measure(itemId, r.height);
+					}
+				}
+			}
+			applyScrollDeltaNow(delta, reversed);
+			const live = readLiveViewport();
+			if (live.hasRealLayout) {
+				updateViewport(live.top, live.height, changed);
+				refreshSubAnchor(live.containerMetrics);
+			}
+		};
+		root.addEventListener('virtual-list-anchor-shift', onVirtualListAnchorShift);
+		return () => {
+			root.removeEventListener('virtual-list-anchor-shift', onVirtualListAnchorShift);
+		};
+	}, [applyScrollDeltaNow, layout, readLiveViewport, refreshSubAnchor, reversed, suspended, updateViewport]);
+
 	useEffect(() => {
 		const root = rootRef.current;
 		if (!root) return;

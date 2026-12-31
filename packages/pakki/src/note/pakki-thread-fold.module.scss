@@ -155,6 +155,14 @@
 	min-height: 0;
 }
 
+.loadMoreRow {
+	position: relative;
+	display: flex;
+	align-items: center;
+	padding-top: 6px;
+	padding-inline: calc(var(--pakki-thread-px, 22px) + var(--pakki-thread-avatar-col, 40px) + var(--pakki-thread-avatar-gap, 14px)) var(--pakki-thread-edge-px, 22px);
+}
+
 .replyTo {
 	opacity: 1 !important;
 	margin-bottom: 0 !important;

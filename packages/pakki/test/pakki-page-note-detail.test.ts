@@ -22,6 +22,7 @@ import {
 	PakkiNoteProvider,
 	clearPakkiThreadConversationCache,
 	clearPakkiUrlPreviewCacheForTest,
+	getPakkiThreadConversation,
 	resetPakkiRenoteTracker,
 } from '../src/note/index.js';
 import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
@@ -1376,5 +1377,209 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 			fallbackPageGate.resolve([]);
 		});
 		await flushAsync();
+	});
+
+	it('expands long ancestor chains upward in steps of 10 with scroll anchoring, clean termination, and cache sync', async () => {
+		const chain = Array.from({ length: 25 }, (_, idx) => {
+			const num = idx + 1;
+			const id = `a-${String(num).padStart(2, '0')}`;
+			const replyId = num > 1 ? `a-${String(num - 1).padStart(2, '0')}` : null;
+			return makeNote({ id, replyId, text: `Ancestor ${num}` });
+		});
+		const mainNote = makeNote({
+			id: 'n-chain-main',
+			replyId: 'a-25',
+			reply: chain[24],
+			text: 'Main note text',
+		});
+		const detailConversation = [...chain.slice(5)].reverse();
+		const olderConversation = [...chain.slice(0, 5)].reverse();
+
+		const { apiCalls } = installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/detail') {
+				return makeDetailResponse(mainNote, { conversation: detailConversation });
+			}
+			if (endpoint === 'notes/conversation' && params.noteId === 'a-06') {
+				return olderConversation;
+			}
+			return [];
+		});
+
+		const scroller = window.document.createElement('div');
+		scroller.style.overflowY = 'auto';
+		scroller.style.height = '600px';
+		Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true });
+		scroller.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
+		window.document.body.appendChild(scroller);
+		containers.push(scroller);
+		const root = createRoot(scroller);
+		roots.push(root);
+
+		const rowHeight = 120;
+		const rectSpy = vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === scroller) return new DOMRect(0, 0, 600, 600);
+			if (this.hasAttribute('data-scroll-anchor')) {
+				const anchors = Array.from(scroller.querySelectorAll<HTMLElement>('[data-scroll-anchor]'));
+				const idx = anchors.indexOf(this);
+				if (idx >= 0) {
+					return new DOMRect(0, idx * rowHeight - scroller.scrollTop, 600, rowHeight);
+				}
+			}
+			return new DOMRect(0, 0, 600, 40);
+		});
+
+		try {
+			await act(async () => {
+				root.render(withProviders(createElement(PakkiNotePage, { noteId: mainNote.id })));
+			});
+			await flushAsync();
+
+			const getAncestorNodes = () => Array.from(scroller.querySelectorAll<HTMLElement>('[data-pakki-thread-node="true"]'));
+			expect(getAncestorNodes()).toHaveLength(10);
+			expect(scroller.textContent).toContain('Ancestor 16');
+			expect(scroller.textContent).toContain('Ancestor 25');
+			expect(scroller.textContent).not.toContain('Ancestor 15');
+
+			const mainArticle = () => scroller.querySelector<HTMLElement>(`[data-pakki-note-article="${mainNote.id}"]`)!;
+			scroller.scrollTop = 720;
+			const topBeforeStep1 = mainArticle().getBoundingClientRect().top;
+
+			const loadBtn1 = scroller.querySelector<HTMLButtonElement>('[data-pakki-load-conversation="true"] button')!;
+			expect(loadBtn1.textContent).toContain('Load more earlier posts');
+			await act(async () => {
+				loadBtn1.click();
+			});
+			await flushAsync();
+
+			expect(apiCalls.filter((c) => c.endpoint === 'notes/conversation')).toHaveLength(0);
+			expect(getAncestorNodes()).toHaveLength(20);
+			expect(scroller.textContent).toContain('Ancestor 6');
+			expect(scroller.textContent).not.toContain('Ancestor 5');
+			expect(scroller.scrollTop).toBe(1920);
+			expect(mainArticle().getBoundingClientRect().top).toBe(topBeforeStep1);
+
+			const topBeforeStep2 = mainArticle().getBoundingClientRect().top;
+			const loadBtn2 = scroller.querySelector<HTMLButtonElement>('[data-pakki-load-conversation="true"] button')!;
+			await act(async () => {
+				loadBtn2.click();
+			});
+			await flushAsync();
+
+			const convCalls = apiCalls.filter((c) => c.endpoint === 'notes/conversation');
+			expect(convCalls).toHaveLength(1);
+			expect(convCalls[0]!.params).toEqual({ noteId: 'a-06', limit: 100 });
+			expect(getAncestorNodes()).toHaveLength(25);
+			expect(scroller.textContent).toContain('Ancestor 1');
+			expect(scroller.scrollTop).toBe(2520);
+			expect(mainArticle().getBoundingClientRect().top).toBe(topBeforeStep2);
+			expect(scroller.querySelector('[data-pakki-load-conversation="true"]')).toBeNull();
+
+			const cachedAfterPrepend = getPakkiThreadConversation(mainNote.id);
+			expect(cachedAfterPrepend?.map((n) => n.id)).toEqual(chain.map((n) => n.id));
+
+			act(() => {
+				applyNoteUpdatedEvent({
+					id: 'a-02',
+					type: 'updated',
+					body: {
+						cw: null,
+						text: 'Edited ancestor 2',
+						updatedAt: '2026-04-01T00:00:00.000Z',
+					},
+				});
+			});
+			expect(getPakkiThreadConversation(mainNote.id)?.find((n) => n.id === 'a-02')?.text).toBe('Edited ancestor 2');
+
+			act(() => {
+				markPakkiNoteDeleted('a-02');
+			});
+			expect(getPakkiThreadConversation(mainNote.id)).toBeNull();
+
+			clearPakkiEntityStore();
+			expect(getPakkiThreadConversation(mainNote.id)).toBeNull();
+		} finally {
+			rectSpy.mockRestore();
+		}
+	});
+
+	it('terminates cleanly without looping when a remote parent conversation is deleted or invisible', async () => {
+		const chain = Array.from({ length: 10 }, (_, idx) => {
+			const num = idx + 1;
+			const id = `m-${String(num).padStart(2, '0')}`;
+			const replyId = num > 1 ? `m-${String(num - 1).padStart(2, '0')}` : 'missing-parent';
+			return makeNote({ id, replyId, text: `Visible ${num}` });
+		});
+		const mainNote = makeNote({
+			id: 'n-missing-parent-main',
+			replyId: 'm-10',
+			reply: chain[9],
+			text: 'Child note',
+		});
+
+		const { apiCalls } = installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/detail') {
+				return makeDetailResponse(mainNote, { conversation: [...chain].reverse() });
+			}
+			if (endpoint === 'notes/conversation' && params.noteId === 'm-01') {
+				return [];
+			}
+			return [];
+		});
+
+		const el = mount(withProviders(createElement(PakkiNotePage, { noteId: mainNote.id })));
+		await flushAsync();
+
+		const loadBtn = el.querySelector<HTMLButtonElement>('[data-pakki-load-conversation="true"] button')!;
+		expect(loadBtn).not.toBeNull();
+		await act(async () => {
+			loadBtn.click();
+		});
+		await flushAsync();
+
+		const convCalls = apiCalls.filter((c) => c.endpoint === 'notes/conversation');
+		expect(convCalls).toHaveLength(1);
+		expect(convCalls[0]!.params).toEqual({ noteId: 'm-01', limit: 100 });
+		expect(el.querySelector('[data-pakki-load-conversation="true"]')).toBeNull();
+		expect(el.querySelectorAll('[data-pakki-thread-node="true"]')).toHaveLength(10);
+	});
+
+	it('does not pollute or evict the 64-entry conversation cache when opening root notes with empty conversation', async () => {
+		const anc = makeNote({ id: 'keep-anc-1', replyId: null, text: 'Keep ancestor' });
+		const replyMain = makeNote({ id: 'keep-main', replyId: 'keep-anc-1', reply: anc, text: 'Keep main' });
+		const rootNotes = Array.from({ length: 70 }, (_, idx) => makeNote({
+			id: `root-empty-${idx}`,
+			replyId: null,
+			text: `Root ${idx}`,
+		}));
+		const byId = new Map<string, Misskey.entities.Note>([
+			[replyMain.id, replyMain],
+			...rootNotes.map((n) => [n.id, n] as const),
+		]);
+
+		installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/detail') {
+				const note = byId.get(String(params.noteId))!;
+				return makeDetailResponse(note, {
+					conversation: note.id === replyMain.id ? [anc] : [],
+				});
+			}
+			return [];
+		});
+
+		const el = mount(withProviders(createElement(PakkiNotePage, { noteId: replyMain.id })));
+		const root = roots.at(-1)!;
+		await flushAsync();
+		expect(getPakkiThreadConversation(replyMain.id)?.map((n) => n.id)).toEqual([anc.id]);
+
+		for (const rootNote of rootNotes) {
+			await act(async () => {
+				root.render(withProviders(createElement(PakkiNotePage, { noteId: rootNote.id })));
+			});
+			await flushAsync(2);
+		}
+
+		expect(el.textContent).toContain('Root 69');
+		expect(getPakkiThreadConversation('root-empty-69')).toBeNull();
+		expect(getPakkiThreadConversation(replyMain.id)?.map((n) => n.id)).toEqual([anc.id]);
 	});
 });

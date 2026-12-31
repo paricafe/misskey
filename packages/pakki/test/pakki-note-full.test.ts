@@ -42,6 +42,7 @@ import {
 	writePakkiMorphSlotsToDom,
 } from '../src/note/index.js';
 import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
+import { PakkiVirtualList } from '../src/ui/PakkiVirtualList.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { PakkiBridge, PakkiSnapshot } from '../src/core/types.js';
 import type { PakkiMfmContextValue } from '../src/mfm/index.js';
@@ -1392,6 +1393,176 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			expect(el.scrollTop).toBe(110);
 		} finally {
 			rect.mockRestore();
+		}
+	});
+
+	it('expands long remote gaps in PakkiThreadFold in steps of 10 and keeps the root line disconnected until complete', async () => {
+		const rootNote = makeNote({ id: 'g-root', replyId: null, text: 'Root note' });
+		const middle = Array.from({ length: 24 }, (_, idx) => {
+			const num = idx + 1;
+			return makeNote({
+				id: `g-${String(num).padStart(2, '0')}`,
+				replyId: num === 1 ? 'g-root' : `g-${String(num - 1).padStart(2, '0')}`,
+				text: `Gap ${num}`,
+			});
+		});
+		const leafNote = makeNote({ id: 'g-leaf', replyId: 'g-24', text: 'Leaf note' });
+		const fetchThreadConversation = vi.fn().mockResolvedValue([leafNote, ...[...middle].reverse(), rootNote]);
+		const onLineProgress = vi.fn();
+
+		const el = mount(withProviders(
+			createElement(PakkiThreadFold, {
+				fetchNoteId: 'g-leaf',
+				upperBoundId: 'g-root',
+				lowerBoundId: 'g-leaf',
+				onLineProgress,
+			}),
+			{ noteCtx: { fetchThreadConversation } },
+		));
+
+		const toggleBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!;
+		await act(async () => {
+			toggleBtn.click();
+		});
+
+		expect(fetchThreadConversation).toHaveBeenCalledTimes(1);
+		expect(el.querySelectorAll('[data-pakki-thread-middle-note="true"]')).toHaveLength(10);
+		expect(el.textContent).toContain('Gap 15');
+		expect(el.textContent).toContain('Gap 24');
+		expect(el.textContent).not.toContain('Gap 14');
+		expect(onLineProgress).toHaveBeenLastCalledWith({ connected: false, scale: 0 });
+
+		await act(async () => {
+			el.querySelector<HTMLButtonElement>('[data-pakki-thread-load-more="true"]')!.click();
+		});
+		expect(el.querySelectorAll('[data-pakki-thread-middle-note="true"]')).toHaveLength(20);
+		expect(el.textContent).toContain('Gap 5');
+		expect(el.textContent).not.toContain('Gap 4');
+		expect(onLineProgress).toHaveBeenLastCalledWith({ connected: false, scale: 0 });
+
+		await act(async () => {
+			el.querySelector<HTMLButtonElement>('[data-pakki-thread-load-more="true"]')!.click();
+		});
+		expect(el.querySelectorAll('[data-pakki-thread-middle-note="true"]')).toHaveLength(24);
+		expect(el.textContent).toContain('Gap 1');
+		expect(el.querySelector('[data-pakki-thread-load-more="true"]')).toBeNull();
+		expect(onLineProgress).toHaveBeenLastCalledWith({ connected: true, scale: 1 });
+	});
+
+	it('hides PakkiThreadFold cleanly when remote gap fetch returns empty or only lower bound', async () => {
+		const fetchThreadConversation = vi.fn().mockResolvedValue([]);
+		const onLineProgress = vi.fn();
+		const expandedThreads = new Set<string>();
+		const el = mount(withProviders(
+			createElement(PakkiThreadFold, {
+				fetchNoteId: 'empty-leaf',
+				lowerBoundId: 'empty-leaf',
+				onLineProgress,
+			}),
+			{ noteCtx: { fetchThreadConversation, expandedThreads } },
+		));
+
+		await act(async () => {
+			el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!.click();
+		});
+
+		expect(fetchThreadConversation).toHaveBeenCalledTimes(1);
+		expect(el.querySelector('[data-pakki-thread-fold="true"]')).toBeNull();
+		expect(onLineProgress).toHaveBeenLastCalledWith({ connected: false, scale: 0 });
+		expect(expandedThreads.size).toBe(0);
+
+		const parentOnly = makeNote({ id: 'parent-only', replyId: 'deleted-gp', text: 'Direct parent' });
+		const fetchParentOnly = vi.fn().mockResolvedValue([parentOnly]);
+		const onLineProgress2 = vi.fn();
+		const el2 = mount(withProviders(
+			createElement(PakkiThreadFold, {
+				fetchNoteId: 'standalone-leaf',
+				lowerBoundId: 'parent-only',
+				onLineProgress: onLineProgress2,
+			}),
+			{ noteCtx: { fetchThreadConversation: fetchParentOnly, expandedThreads } },
+		));
+
+		await act(async () => {
+			el2.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!.click();
+		});
+
+		expect(fetchParentOnly).toHaveBeenCalledTimes(1);
+		expect(el2.querySelector('[data-pakki-thread-fold="true"]')).toBeNull();
+		expect(onLineProgress2).toHaveBeenLastCalledWith({ connected: false, scale: 0 });
+		expect(expandedThreads.size).toBe(0);
+	});
+
+	it('anchors upward PakkiThreadFold expansion inside PakkiVirtualList without double shifting scrollTop', async () => {
+		const middle = Array.from({ length: 20 }, (_, idx) => {
+			const num = idx + 1;
+			return makeNote({
+				id: `v-${String(num).padStart(2, '0')}`,
+				replyId: num === 1 ? 'v-root' : `v-${String(num - 1).padStart(2, '0')}`,
+				text: `Virtual gap ${num}`,
+			});
+		});
+		const items = [{ id: 'row-fold', note: makeNote({ id: 'v-leaf', text: 'Leaf' }) }];
+
+		const scroller = window.document.createElement('div');
+		scroller.style.overflowY = 'auto';
+		scroller.style.height = '600px';
+		Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true });
+		scroller.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
+		window.document.body.appendChild(scroller);
+		containers.push(scroller);
+		const root = createRoot(scroller);
+		roots.push(root);
+
+		const rowHeight = 100;
+		const rectSpy = vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === scroller) return new DOMRect(0, 0, 600, 600);
+			if (this.hasAttribute('data-virtual-list')) {
+				const count = scroller.querySelectorAll('[data-pakki-thread-middle-note="true"]').length;
+				return new DOMRect(0, -scroller.scrollTop, 600, Math.max(100, count * rowHeight));
+			}
+			if (this.hasAttribute('data-virtual-item')) {
+				const count = scroller.querySelectorAll('[data-pakki-thread-middle-note="true"]').length;
+				return new DOMRect(0, -scroller.scrollTop, 600, Math.max(100, count * rowHeight));
+			}
+			if (this.hasAttribute('data-scroll-anchor')) {
+				const anchors = Array.from(scroller.querySelectorAll<HTMLElement>('[data-pakki-thread-middle-note="true"] [data-scroll-anchor]'));
+				const idx = anchors.indexOf(this);
+				if (idx >= 0) {
+					return new DOMRect(0, idx * rowHeight - scroller.scrollTop, 600, rowHeight);
+				}
+			}
+			return new DOMRect(0, 0, 600, 40);
+		});
+
+		try {
+			await act(async () => {
+				root.render(withProviders(createElement(PakkiVirtualList<(typeof items)[number]>, {
+					items,
+					estimatedHeight: 100,
+					overscan: 200,
+					renderItem: () => createElement(PakkiThreadFold, {
+						lowerBoundId: 'v-leaf',
+						inlineNotes: middle,
+					}),
+				})));
+			});
+
+			await act(async () => {
+				scroller.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!.click();
+			});
+			expect(scroller.querySelectorAll('[data-pakki-thread-middle-note="true"]')).toHaveLength(10);
+
+			scroller.scrollTop = 600;
+			const loadMoreBtn = scroller.querySelector<HTMLButtonElement>('[data-pakki-thread-load-more="true"]')!;
+			await act(async () => {
+				loadMoreBtn.click();
+			});
+
+			expect(scroller.querySelectorAll('[data-pakki-thread-middle-note="true"]')).toHaveLength(20);
+			expect(scroller.scrollTop).toBe(1600);
+		} finally {
+			rectSpy.mockRestore();
 		}
 	});
 

@@ -3,20 +3,33 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Misskey from 'misskey-js';
+import {
+	captureVisibleDomAnchor,
+	computeAnchorScrollDelta,
+	getViewportBounds,
+} from '@@/js/dom-scroll-anchor.js';
 import { getScrollContainer, getScrollPosition, getStickyBottom, getStickyTop } from '@@/js/scroll.js';
 import { pakkiApi } from '../core/api-client.js';
-import { getPakkiNote, ingestPakkiNotes } from '../core/entity-store.js';
+import {
+	getPakkiNote,
+	ingestPakkiNotes,
+	registerPakkiTimelineCachePurgeHandler,
+	subscribePakkiNoteDeleted,
+} from '../core/entity-store.js';
 import { formatPakkiNumber } from '../core/locale-format.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { LruCache } from '../runtime/caches.js';
+import { getPakkiScrollContainer, getPakkiStickyTop } from '../ui/shared-gesture-state.js';
 import { matchNoteWordMute, testNoteWordMute } from '@@/js/word-mute.js';
+import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 export const PAKKI_DEFAULT_REACTION = '❤️';
 export const PAKKI_LONG_PRESS_MS = 450;
 export const PAKKI_MOVE_CANCEL_PX = 10;
+export const PAKKI_CONVERSATION_STEP_LIMIT = 10;
 
 type Visibility = (typeof Misskey.noteVisibilities)[number];
 
@@ -363,6 +376,7 @@ export function usePakkiRenote(options: UsePakkiRenoteOptions) {
 
 const CONVERSATION_CACHE_MAX_ENTRIES = 64;
 const conversationIdCache = new LruCache<string, string[]>(CONVERSATION_CACHE_MAX_ENTRIES);
+const exhaustedConversationParentCache = new LruCache<string, true>(CONVERSATION_CACHE_MAX_ENTRIES);
 const inflightConversationRequests = new Map<string, Promise<Misskey.entities.Note[]>>();
 
 function normalizeConversationOrder(notes: readonly Misskey.entities.Note[]): Misskey.entities.Note[] {
@@ -393,6 +407,58 @@ function hydrateCachedConversation(noteId: string): Misskey.entities.Note[] | nu
 	return hydrated;
 }
 
+export function isPakkiConversationParentExhausted(noteId: string): boolean {
+	return exhaustedConversationParentCache.get(noteId) === true;
+}
+
+export function markPakkiConversationParentExhausted(noteId: string): void {
+	if (noteId) {
+		exhaustedConversationParentCache.set(noteId, true);
+	}
+}
+
+export function seedPakkiThreadConversation(
+	noteId: string,
+	chronologicalAncestors: readonly Misskey.entities.Note[],
+): void {
+	if (!noteId) return;
+	const seen = new Set<string>([noteId]);
+	const deduped: Misskey.entities.Note[] = [];
+	for (const item of chronologicalAncestors) {
+		if (!item?.id || seen.has(item.id)) continue;
+		seen.add(item.id);
+		deduped.push(item);
+	}
+	ingestPakkiNotes(deduped);
+	conversationIdCache.set(noteId, deduped.map((item) => item.id));
+}
+
+export function prependPakkiThreadConversationAncestors(
+	noteId: string,
+	olderChronologicalNotes: readonly Misskey.entities.Note[],
+): Misskey.entities.Note[] {
+	ingestPakkiNotes(olderChronologicalNotes);
+	const existingIds = conversationIdCache.get(noteId) ?? [];
+	const existingSet = new Set<string>(existingIds);
+	existingSet.add(noteId);
+	const prefixIds: string[] = [];
+	for (const item of olderChronologicalNotes) {
+		if (!item?.id || existingSet.has(item.id)) continue;
+		existingSet.add(item.id);
+		prefixIds.push(item.id);
+	}
+	const mergedIds = [...prefixIds, ...existingIds];
+	if (noteId) {
+		conversationIdCache.set(noteId, mergedIds);
+	}
+	const hydrated: Misskey.entities.Note[] = [];
+	for (const id of mergedIds) {
+		const note = getPakkiNote(id);
+		if (note) hydrated.push(note);
+	}
+	return hydrated;
+}
+
 export async function fetchPakkiThreadConversation(
 	noteId: string,
 	customFetcher?: (id: string) => Promise<Misskey.entities.Note[]>,
@@ -414,6 +480,9 @@ export async function fetchPakkiThreadConversation(
 		const alreadyHydrated = hydrateCachedConversation(noteId);
 		if (alreadyHydrated) return alreadyHydrated;
 		const ordered = normalizeConversationOrder(res);
+		if (ordered.length === 0) {
+			markPakkiConversationParentExhausted(noteId);
+		}
 		ingestPakkiNotes(ordered);
 		conversationIdCache.set(noteId, ordered.map((item) => item.id));
 		return ordered.map((item) => getPakkiNote(item.id) ?? item);
@@ -432,11 +501,93 @@ export function getPakkiThreadConversation(noteId: string): Misskey.entities.Not
 export function invalidatePakkiThreadConversationNote(noteId: string): void {
 	conversationIdCache.delete(noteId);
 	conversationIdCache.deleteWhere((_key, ids) => ids.includes(noteId));
+	exhaustedConversationParentCache.clear();
 }
 
 export function clearPakkiThreadConversationCache(): void {
 	conversationIdCache.clear();
+	exhaustedConversationParentCache.clear();
 	inflightConversationRequests.clear();
+}
+
+subscribePakkiNoteDeleted(invalidatePakkiThreadConversationNote);
+registerPakkiTimelineCachePurgeHandler(clearPakkiThreadConversationCache);
+
+export function usePakkiUpwardScrollAnchor(
+	getRootEl: () => HTMLElement | null,
+	commitDep: unknown,
+): () => void {
+	const getRootElRef = useRef(getRootEl);
+	getRootElRef.current = getRootEl;
+	const pendingRef = useRef<{ anchor: DomScrollAnchor; scrollTop: number } | null>(null);
+
+	const captureBeforeUpwardInsert = useCallback(() => {
+		const root = getRootElRef.current();
+		if (!root) {
+			pendingRef.current = null;
+			return;
+		}
+		const container = getPakkiScrollContainer(root);
+		const stickyInsetStart = getPakkiStickyTop(root, container);
+		let anchor = captureVisibleDomAnchor({ container, root, stickyInsetStart });
+		if (anchor == null) {
+			const bounds = getViewportBounds(container, stickyInsetStart);
+			const candidates = Array.from(root.querySelectorAll<HTMLElement>('[data-scroll-anchor]'));
+			for (const el of candidates) {
+				const id = el.getAttribute('data-scroll-anchor');
+				if (!id) continue;
+				const rect = el.getBoundingClientRect();
+				if (rect.height > 0) {
+					anchor = { id, visualOffset: rect.top - bounds.start };
+					break;
+				}
+			}
+		}
+		if (anchor != null) {
+			const scrollTop = container != null
+				? container.scrollTop
+				: (typeof window !== 'undefined' ? window.scrollY : 0);
+			pendingRef.current = { anchor, scrollTop };
+		} else {
+			pendingRef.current = null;
+		}
+	}, []);
+
+	useLayoutEffect(() => {
+		const saved = pendingRef.current;
+		pendingRef.current = null;
+		if (!saved) return;
+		const root = getRootElRef.current();
+		if (!root) return;
+		const container = getPakkiScrollContainer(root);
+		const curScrollTop = container != null
+			? container.scrollTop
+			: (typeof window !== 'undefined' ? window.scrollY : 0);
+		if (Math.abs(curScrollTop - saved.scrollTop) > 1) return;
+		const stickyInsetStart = getPakkiStickyTop(root, container);
+		const delta = computeAnchorScrollDelta({ container, root, stickyInsetStart }, saved.anchor);
+		if (Math.abs(delta) <= 0.5) return;
+		const virtualItemEl = root.closest<HTMLElement>('[data-virtual-item]');
+		if (virtualItemEl && typeof window !== 'undefined') {
+			const shiftEv = new window.CustomEvent('virtual-list-anchor-shift', {
+				bubbles: true,
+				cancelable: true,
+				detail: {
+					itemId: virtualItemEl.dataset.virtualItem,
+					delta,
+				},
+			});
+			virtualItemEl.dispatchEvent(shiftEv);
+			if (shiftEv.defaultPrevented) return;
+		}
+		if (container != null) {
+			container.scrollTop += delta;
+		} else if (typeof window !== 'undefined') {
+			window.scrollBy({ top: delta, behavior: 'instant' });
+		}
+	}, [commitDep]);
+
+	return captureBeforeUpwardInsert;
 }
 
 export function applyPakkiThreadLineDomStyle(el: HTMLElement, scale: number): void {

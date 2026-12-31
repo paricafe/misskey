@@ -39,8 +39,8 @@ function captureReadingPosition(row: HTMLElement) {
 			if (safe.fabRect && safe.fabRect.left < rect.right && safe.fabRect.right > rect.left) {
 				bottom = Math.min(bottom, safe.fabRect.top - 8);
 			}
-			const item = inner.firstElementChild;
-			const first = (item?.querySelector('[data-pakki-profile-note]') ?? item)?.getBoundingClientRect();
+			const firstEl = inner.querySelector('[data-pakki-profile-note]') ?? inner.firstElementChild;
+			const first = firstEl?.getBoundingClientRect();
 			if (!first || rect.top < top || rect.top >= safe.bottom || Math.abs(rect.top - initialTop) > 1) return;
 			distance = Math.max(0, Math.min(first.bottom - bottom, rect.top - top));
 		},

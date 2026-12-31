@@ -150,6 +150,7 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 				expandCollapsedNotesOne: 'Show 1 reply',
 				expandMoreBranchesOne: '1 more branch',
 				expandThread: 'Load earlier posts',
+				loadMoreThread: 'Load more earlier posts',
 				federationPub: 'Pub',
 				federationSub: 'Sub',
 				fullscreenEditor: 'Edit in full screen',

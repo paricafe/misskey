@@ -37,9 +37,15 @@ import { PakkiUrlPreview } from '../../note/PakkiUrlPreview.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
 import {
+	PAKKI_CONVERSATION_STEP_LIMIT,
 	PAKKI_DEFAULT_REACTION,
+	fetchPakkiThreadConversation,
 	formatPakkiNumber,
 	getPakkiAppearNote,
+	isPakkiConversationParentExhausted,
+	markPakkiConversationParentExhausted,
+	prependPakkiThreadConversationAncestors,
+	usePakkiUpwardScrollAnchor,
 } from '../../note/pakki-note-actions.js';
 import { usePakkiNoteController } from '../../note/usePakkiNoteController.js';
 import { cx, Fragment, h } from '../../shell/h.js';
@@ -615,6 +621,8 @@ function PakkiNoteDetailedBody({
 			}
 			repliesPaginatorRef.current.removeItem(deletedId);
 			failedBatchParentIdsRef.current.delete(deletedId);
+			setLocalConversation((prev) => (prev.some((n) => n.id === deletedId) ? prev.filter((n) => n.id !== deletedId) : prev));
+			setExtraEarlierAncestors((prev) => (prev.some((n) => n.id === deletedId) ? prev.filter((n) => n.id !== deletedId) : prev));
 			let changed = false;
 			const next: Record<string, Misskey.entities.Note[]> = {};
 			for (const [k, list] of Object.entries(cachedPreviewsRef.current)) {
@@ -709,8 +717,23 @@ function PakkiNoteDetailedBody({
 		};
 	}, []);
 
+	const detailRootRef = useRef<HTMLDivElement | null>(null);
 	const [localConversation, setLocalConversation] = useState<Misskey.entities.Note[]>([]);
+	const [extraEarlierAncestors, setExtraEarlierAncestors] = useState<Misskey.entities.Note[]>([]);
+	const [visibleAncestorCount, setVisibleAncestorCount] = useState(PAKKI_CONVERSATION_STEP_LIMIT);
+	const [loadingEarlier, setLoadingEarlier] = useState(false);
+	const [earlierLoadError, setEarlierLoadError] = useState(false);
+	const [exhaustedEpoch, setExhaustedEpoch] = useState(0);
 	const [conversationLoaded, setConversationLoaded] = useState(() => propConversation !== undefined);
+	const earlierReqRef = useRef(0);
+
+	useEffect(() => {
+		earlierReqRef.current += 1;
+		setExtraEarlierAncestors([]);
+		setVisibleAncestorCount(PAKKI_CONVERSATION_STEP_LIMIT);
+		setLoadingEarlier(false);
+		setEarlierLoadError(false);
+	}, [ctrl.appearNote.id]);
 
 	const loadLocalConversation = useCallback(() => {
 		if (mock || ctrl.appearNote.replyId == null) {
@@ -718,13 +741,8 @@ function PakkiNoteDetailedBody({
 			return;
 		}
 		setConversationLoaded(true);
-		const loader = noteCtx?.fetchThreadConversation
-			? noteCtx.fetchThreadConversation(ctrl.appearNote.id)
-			: pakkiApi<Misskey.entities.Note[]>('notes/conversation', { noteId: ctrl.appearNote.id });
-		void loader.then((res) => {
-			const list = Array.isArray(res) ? res : [];
-			ingestPakkiNotes(list);
-			setLocalConversation(orderPakkiConversationChronological(list, ctrl.appearNote));
+		void fetchPakkiThreadConversation(ctrl.appearNote.id, noteCtx?.fetchThreadConversation).then((res) => {
+			setLocalConversation(appendDirectReplyIfMissing(res, ctrl.appearNote));
 		}).catch(() => {});
 	}, [ctrl.appearNote, mock, noteCtx]);
 
@@ -736,18 +754,122 @@ function PakkiNoteDetailedBody({
 		}
 		setLocalConversation([]);
 		if (skipAutoConversation) {
-			setConversationLoaded(true);
+			setConversationLoaded(false);
 			return;
 		}
 		if (!mock && ctrl.appearNote.replyId != null) loadLocalConversation();
 		else setConversationLoaded(true);
 	}, [ctrl.appearNote.id, ctrl.appearNote.replyId, loadLocalConversation, mock, propConversation, skipAutoConversation]);
 
-	const ancestors = useMemo(() => {
-		if (propConversation !== undefined) return appendDirectReplyIfMissing(propConversation, ctrl.appearNote);
-		if (localConversation.length > 0) return localConversation;
-		return ctrl.appearNote.reply ? [ctrl.appearNote.reply] : [];
-	}, [ctrl.appearNote, localConversation, propConversation]);
+	const fullAncestors = useMemo(() => {
+		const baseAncestors = propConversation !== undefined
+			? appendDirectReplyIfMissing(propConversation, ctrl.appearNote)
+			: (localConversation.length > 0 ? localConversation : (ctrl.appearNote.reply ? [ctrl.appearNote.reply] : []));
+		if (extraEarlierAncestors.length === 0) return baseAncestors;
+		const seen = new Set<string>([ctrl.appearNote.id]);
+		const merged: Misskey.entities.Note[] = [];
+		for (const item of extraEarlierAncestors) {
+			if (!item?.id || seen.has(item.id)) continue;
+			seen.add(item.id);
+			merged.push(item);
+		}
+		for (const item of baseAncestors) {
+			if (!item?.id || seen.has(item.id)) continue;
+			seen.add(item.id);
+			merged.push(item);
+		}
+		return merged;
+	}, [ctrl.appearNote, extraEarlierAncestors, localConversation, propConversation]);
+
+	const ancestors = useMemo(() => fullAncestors.slice(-visibleAncestorCount), [fullAncestors, visibleAncestorCount]);
+	const bufferedEarlierCount = Math.max(0, fullAncestors.length - ancestors.length);
+	const isWaitingForPageConversation = propConversation === undefined && Boolean(skipAutoConversation) && contextState === 'loading';
+	const needsInitialSkippedFetch = propConversation === undefined && Boolean(skipAutoConversation) && !isWaitingForPageConversation && !conversationLoaded && Boolean(ctrl.appearNote.reply?.replyId);
+	const oldestBuffered = fullAncestors[0] ?? null;
+	const canFetchRemoteEarlier = useMemo(() => (
+		!mock
+		&& !isWaitingForPageConversation
+		&& (needsInitialSkippedFetch || (oldestBuffered != null && oldestBuffered.replyId != null && !isPakkiConversationParentExhausted(oldestBuffered.id)))
+	), [exhaustedEpoch, isWaitingForPageConversation, mock, needsInitialSkippedFetch, oldestBuffered]);
+	const showLoadEarlierButton = bufferedEarlierCount > 0 || canFetchRemoteEarlier || loadingEarlier || earlierLoadError;
+
+	const captureBeforeUpwardInsert = usePakkiUpwardScrollAnchor(
+		() => ctrl.rootElRef.current ?? detailRootRef.current,
+		`${ancestors.length}:${ancestors[0]?.id ?? ''}`,
+	);
+
+	const handleLoadEarlier = useCallback(async () => {
+		if (mock || loadingEarlier) return;
+		if (needsInitialSkippedFetch) {
+			const token = ++earlierReqRef.current;
+			setLoadingEarlier(true);
+			setEarlierLoadError(false);
+			try {
+				const res = await fetchPakkiThreadConversation(ctrl.appearNote.id, noteCtx?.fetchThreadConversation);
+				if (token !== earlierReqRef.current) return;
+				const ordered = appendDirectReplyIfMissing(res, ctrl.appearNote);
+				if (ordered.length <= fullAncestors.length && ctrl.appearNote.reply?.id) {
+					markPakkiConversationParentExhausted(ctrl.appearNote.reply.id);
+					setExhaustedEpoch((n) => n + 1);
+				} else {
+					captureBeforeUpwardInsert();
+					setLocalConversation(ordered);
+					setVisibleAncestorCount(PAKKI_CONVERSATION_STEP_LIMIT);
+				}
+				setConversationLoaded(true);
+			} catch {
+				if (token === earlierReqRef.current) setEarlierLoadError(true);
+			} finally {
+				if (token === earlierReqRef.current) setLoadingEarlier(false);
+			}
+			return;
+		}
+		const nextTarget = ancestors.length + PAKKI_CONVERSATION_STEP_LIMIT;
+		if (fullAncestors.length >= nextTarget || !oldestBuffered || oldestBuffered.replyId == null || isPakkiConversationParentExhausted(oldestBuffered.id)) {
+			setEarlierLoadError(false);
+			captureBeforeUpwardInsert();
+			setVisibleAncestorCount(Math.min(fullAncestors.length, nextTarget));
+			return;
+		}
+		const token = ++earlierReqRef.current;
+		setLoadingEarlier(true);
+		setEarlierLoadError(false);
+		try {
+			const older = await fetchPakkiThreadConversation(oldestBuffered.id, noteCtx?.fetchThreadConversation);
+			if (token !== earlierReqRef.current) return;
+			const existingIds = new Set(fullAncestors.map((n) => n.id));
+			existingIds.add(ctrl.appearNote.id);
+			const fresh = older.filter((n) => !existingIds.has(n.id));
+			if (fresh.length === 0) {
+				markPakkiConversationParentExhausted(oldestBuffered.id);
+				if (bufferedEarlierCount > 0) {
+					captureBeforeUpwardInsert();
+					setVisibleAncestorCount(fullAncestors.length);
+				}
+				setExhaustedEpoch((n) => n + 1);
+			} else {
+				prependPakkiThreadConversationAncestors(ctrl.appearNote.id, older);
+				captureBeforeUpwardInsert();
+				setExtraEarlierAncestors((prev) => [...fresh, ...prev]);
+				setVisibleAncestorCount(nextTarget);
+			}
+		} catch {
+			if (token === earlierReqRef.current) setEarlierLoadError(true);
+		} finally {
+			if (token === earlierReqRef.current) setLoadingEarlier(false);
+		}
+	}, [
+		ancestors.length,
+		bufferedEarlierCount,
+		captureBeforeUpwardInsert,
+		ctrl.appearNote,
+		fullAncestors,
+		loadingEarlier,
+		mock,
+		needsInitialSkippedFetch,
+		noteCtx,
+		oldestBuffered,
+	]);
 
 	const [loadedClips, setLoadedClips] = useState<Misskey.entities.Clip[]>(() => (propClips ? [...propClips] : []));
 	const [clipsLoading, setClipsLoading] = useState(false);
@@ -823,8 +945,21 @@ function PakkiNoteDetailedBody({
 		'data-pakki-drawer-live-root': floating ? 'true' : undefined,
 		onKeyDown: floating ? undefined : ctrl.handleKeyDown,
 	},
-	ctrl.appearNote.reply?.replyId && !conversationLoaded && h('div', { className: styles.loadConversationWrap },
-		h(PakkiButton, { primary: true, rounded: true, onClick: loadLocalConversation }, pakkiI18n.ts.loadConversation),
+	!floating && showLoadEarlierButton && h('div', {
+		className: styles.loadConversationWrap,
+		'data-pakki-load-conversation': 'true',
+	},
+		h(PakkiButton, {
+			primary: true,
+			rounded: true,
+			wait: loadingEarlier,
+			dataTestId: 'pakki-load-conversation',
+			onClick: () => { void handleLoadEarlier(); },
+		}, earlierLoadError
+			? pakkiI18n.ts._pakki.retryThreadLoad
+			: (needsInitialSkippedFetch && ancestors.length <= 1
+				? pakkiI18n.ts._pakki.expandThread
+				: pakkiI18n.ts._pakki.loadMoreThread)),
 	),
 	ancestors.map((ancestor, idx) => {
 		const isDirectParent = idx === ancestors.length - 1;
@@ -858,6 +993,7 @@ function PakkiNoteDetailedBody({
 	);
 
 	return h('div', {
+		ref: detailRootRef,
 		className: cx(styles.root, className),
 		'data-pakki-note-detailed': ctrl.appearNote.id,
 	},
@@ -920,6 +1056,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 	return h('article', {
 		ref: isFloatingDrawerCard ? undefined : ctrl.articleElRef,
 		'data-pakki-note-article': isFloatingDrawerCard ? undefined : ctrl.appearNote.id,
+		'data-scroll-anchor': isFloatingDrawerCard ? undefined : ctrl.appearNote.id,
 		className: cx(styles.note, ctrl.isPakkiUi && hasParentThread && styles.noteWithParentThread),
 		onContextMenu: isFloatingDrawerCard ? undefined : ctrl.handleContextMenu,
 	},

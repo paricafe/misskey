@@ -28,7 +28,9 @@ import { pakkiI18n } from '../../core/runtime.js';
 import {
 	getPakkiAppearNote,
 	getPakkiRenoteMutationVersion,
+	markPakkiConversationParentExhausted,
 	seedPakkiServerRenoteState,
+	seedPakkiThreadConversation,
 } from '../../note/pakki-note-actions.js';
 import { handleExternalLinkClick } from '../../overlays/PakkiExternalLink.js';
 import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
@@ -275,8 +277,13 @@ function PakkiNotePageInner({
 		if (!mountedRef.current || gen !== requestGenRef.current) return;
 		if (nextClips !== undefined) setClips(nextClips);
 		if (rawConv !== undefined) {
-			if (rawConv) ingestPakkiNotes(rawConv);
-			setConversation(orderPakkiConversationChronological(rawConv ?? [], appearNote));
+			const orderedConv = orderPakkiConversationChronological(rawConv ?? [], appearNote);
+			if (orderedConv.length > 0) {
+				seedPakkiThreadConversation(appearNote.id, orderedConv);
+			} else if (appearNote.replyId != null) {
+				markPakkiConversationParentExhausted(appearNote.id);
+			}
+			setConversation(orderedConv);
 		}
 	}, [startClipsFetch, startRawConversationFetch]);
 
@@ -355,7 +362,13 @@ function PakkiNotePageInner({
 			setCacheBlocked(false);
 			setFetchedNote(res.note);
 			setClips(res.clips ?? []);
-			setConversation(orderPakkiConversationChronological(res.conversation, nextAppear));
+			const orderedConv = orderPakkiConversationChronological(res.conversation, nextAppear);
+			if (orderedConv.length > 0) {
+				seedPakkiThreadConversation(nextAppear.id, orderedConv);
+			} else if (nextAppear.replyId != null) {
+				markPakkiConversationParentExhausted(nextAppear.id);
+			}
+			setConversation(orderedConv);
 			setDetailSeed({
 				appearNoteId: nextAppear.id,
 				children: res.children,

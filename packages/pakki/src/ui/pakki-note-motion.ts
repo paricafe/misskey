@@ -7,13 +7,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { getPakkiNote, isPakkiNoteDeleted } from '../core/entity-store.js';
 import { PAKKI_EASING, onPakkiMotionInterrupt, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { measurePopoverSafeArea } from '../mfm/morph-popover-portal.js';
+import { PAKKI_CONVERSATION_STEP_LIMIT } from '../note/pakki-note-actions.js';
 import { historyKey } from './pakki-profile-origin.js';
 import { getPakkiScrollContainer } from './shared-gesture-state.js';
 import type { entities } from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
 const parts = ['avatar', 'author', 'body', 'line'] as const;
-const conversationLimit = 10; // notes/conversation default
 type Part = typeof parts[number];
 type Boxes = Partial<Record<Part, DOMRect>>;
 type Geometry = { rect: DOMRect; parts: Boxes; ancestors?: Map<string, Boxes> };
@@ -98,7 +98,7 @@ function discussionPreview(note: entities.Note): DiscussionPreview {
 	const ancestors: entities.Note[] = [];
 	const seen = new Set([note.id]);
 	let child = note;
-	while (child.replyId && ancestors.length < conversationLimit && !seen.has(child.replyId) && !isPakkiNoteDeleted(child.replyId)) {
+	while (child.replyId && ancestors.length < PAKKI_CONVERSATION_STEP_LIMIT && !seen.has(child.replyId) && !isPakkiNoteDeleted(child.replyId)) {
 		const parent = getPakkiNote(child.replyId) ?? child.reply ?? (note.threadRoot?.id === child.replyId ? note.threadRoot : null);
 		if (!parent || parent.id !== child.replyId) break;
 		ancestors.push(parent);
