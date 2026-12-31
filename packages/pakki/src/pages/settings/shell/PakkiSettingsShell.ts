@@ -5,6 +5,7 @@
 
 import { acquirePakkiPopover } from '../../../overlays/overlay-stack.js';
 import {
+	Suspense,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -702,7 +703,7 @@ export function PakkiSettingsShell({
 					h(PakkiSearchMarkerProvider, {
 						targetId: hashId,
 						searchIndex,
-					}, children),
+					}, h(Suspense, { fallback: null }, children)),
 				),
 			),
 		),

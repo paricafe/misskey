@@ -5,7 +5,7 @@
 
 import { subscribePakkiTimelineCacheInvalidation } from '../core/entity-store.js';
 import { registerPakkiReactRoute } from '../core/route-registry.js';
-import { h } from '../shell/h.js';
+import { Fragment, h } from '../shell/h.js';
 import { parsePakkiChatRoute } from './chat/pakki-chat-route.js';
 import { PakkiAnnouncementsPage } from './discovery/PakkiAnnouncementsPage.js';
 import { PakkiExplorePage } from './discovery/PakkiExplorePage.js';
@@ -24,7 +24,44 @@ const PakkiTagPage = lazyNamedExport(() => import('./discovery/PakkiTagPage.js')
 const PakkiUserFollowPage = lazyNamedExport(() => import('./user/PakkiUserFollowPage.js'), 'PakkiUserFollowPage');
 const PakkiChatListPage = lazyNamedExport(() => import('./chat/PakkiChatListPage.js'), 'PakkiChatListPage');
 const PakkiChatRoomPage = lazyNamedExport(() => import('./chat/PakkiChatRoomPage.js'), 'PakkiChatRoomPage');
-const PakkiSettingsRouteHost = lazyNamedExport(() => import('./settings/index.js'), 'PakkiSettingsRouteHost');
+
+type SettingsRouteModule = typeof import('./settings/index.js');
+type SettingsSubpageProbe = (() => null) & {
+	preload: () => Promise<unknown>;
+	isLoaded: () => boolean;
+};
+
+let resolvedSettingsModule: SettingsRouteModule | null = null;
+let inFlightSettingsModule: Promise<SettingsRouteModule> | null = null;
+const loadSettingsRouteModule = (): Promise<SettingsRouteModule> => (
+	inFlightSettingsModule ??= import('./settings/index.js').then((mod) => {
+		resolvedSettingsModule = mod;
+		return mod;
+	}).catch((err) => {
+		inFlightSettingsModule = null;
+		throw err;
+	})
+);
+const PakkiSettingsRouteHost = lazyNamedExport(loadSettingsRouteModule, 'PakkiSettingsRouteHost');
+const settingsSubpageProbes = new Map<string, SettingsSubpageProbe>();
+
+function getSettingsSubpageProbe(subpath: string): SettingsSubpageProbe {
+	const key = subpath.replace(/^\/+|\/+$/g, '');
+	const existing = settingsSubpageProbes.get(key);
+	if (existing) return existing;
+	const probe: SettingsSubpageProbe = Object.assign(() => null, {
+		preload: () => loadSettingsRouteModule().then((mod) => mod.preloadPakkiSettingsSubpage(key)),
+		isLoaded: () => Boolean(PakkiSettingsRouteHost.isLoaded?.())
+			&& resolvedSettingsModule !== null
+			&& resolvedSettingsModule.isPakkiSettingsSubpageLoaded(key),
+	});
+	if (settingsSubpageProbes.size >= 32) {
+		const oldest = settingsSubpageProbes.keys().next().value;
+		if (oldest !== undefined) settingsSubpageProbes.delete(oldest);
+	}
+	settingsSubpageProbes.set(key, probe);
+	return probe;
+}
 
 export type PakkiBatch3RouteOptions = {
 	isSignedIn?: () => boolean;
@@ -258,10 +295,13 @@ export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {})
 					? {}
 					: null
 			),
-			render: () => h(PakkiSettingsRouteHost, {
-				subpath: '',
-				onNavigate,
-			}),
+			render: () => h(Fragment, null,
+				h(PakkiSettingsRouteHost, {
+					subpath: '',
+					onNavigate,
+				}),
+				h(getSettingsSubpageProbe('')),
+			),
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch4-settings-child',
@@ -271,10 +311,13 @@ export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {})
 				if (!subpath) return null;
 				return { subpath };
 			},
-			render: (params) => h(PakkiSettingsRouteHost, {
-				subpath: params.subpath,
-				onNavigate,
-			}),
+			render: (params) => h(Fragment, null,
+				h(PakkiSettingsRouteHost, {
+					subpath: params.subpath,
+					onNavigate,
+				}),
+				h(getSettingsSubpageProbe(params.subpath)),
+			),
 		}),
 	];
 

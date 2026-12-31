@@ -223,6 +223,16 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 								priority: 10,
 								tags: ['$initial'],
 							},
+							{
+								name: 'charts',
+								priority: 5,
+								test: /src[\\/]pages[\\/](?:shared[\\/](?:PakkiCharts\.ts|pakki-charts\.module\.scss)|community[\\/]about[\\/]chart-builders\.ts)/,
+							},
+							{
+								name: 'about-shared',
+								priority: 5,
+								test: /src[\\/]pages[\\/](?:community[\\/](?:community-utils\.ts|pakki-community\.module\.scss)|shared[\\/]PakkiInstanceCardMini\.ts)/,
+							},
 						],
 					},
 					entryFileNames: 'scripts/[name]-[hash:8].js',

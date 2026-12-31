@@ -19,6 +19,7 @@ import {
 	setPakkiApiRuntime,
 	setPakkiI18n,
 } from '../src/index.js';
+import { extractLazyRouteDescriptors, isPakkiRouteReadySync } from '../src/pages/shared/lazy-route.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { Root } from 'react-dom/client';
 import type * as Misskey from 'misskey-js';
@@ -494,12 +495,17 @@ describe('Pakki Batch 4 Route Registration', () => {
 		expect(menu?.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/settings/profile');
 		const measure = vi.spyOn(shell, 'appendChild');
 		act(() => setPath('/settings/theme'));
+		await vi.waitFor(() => {
+			expect(shell.querySelector('[data-pakki-page="appearance"]')).not.toBeNull();
+		});
 		const appearance = shell.querySelector('[data-pakki-page="appearance"]');
 		expect(appearance).not.toBeNull();
 		act(() => setPath('/settings/theme#pari'));
 		expect(shell.querySelector('[data-pakki-page="appearance"]')).toBe(appearance);
 		act(() => setPath('/settings/preferences'));
-		expect(shell.querySelector('[data-pakki-page="preferences"]')).not.toBeNull();
+		await vi.waitFor(() => {
+			expect(shell.querySelector('[data-pakki-page="preferences"]')).not.toBeNull();
+		});
 		expect(shell.querySelector('nav')).toBe(menu);
 		expect(shell.querySelector('input[type="search"]')).toBe(search);
 		expect(shell.querySelector('[data-pakki-settings-header]')).toBe(header);
@@ -533,7 +539,9 @@ describe('Pakki Batch 4 Route Registration', () => {
 		const animate = vi.fn((_frames: Keyframe[]) => ({ cancel }));
 		Object.assign(shell, { animate });
 		act(() => shell.querySelector<HTMLAnchorElement>('a[href="/settings/preferences"]')!.click());
-		expect(shell.querySelector('[data-pakki-page="preferences"]')).not.toBeNull();
+		await vi.waitFor(() => {
+			expect(shell.querySelector('[data-pakki-page="preferences"]')).not.toBeNull();
+		});
 		act(() => shell.querySelector<HTMLAnchorElement>('[data-pakki-settings-back]')!.click());
 		expect(shell.querySelector('[data-pakki-settings-nav-grid]')).not.toBeNull();
 		expect(loadIndex).toHaveBeenCalledTimes(1);
@@ -618,5 +626,25 @@ describe('Pakki Batch 4 Route Registration', () => {
 		await vi.waitFor(() => {
 			expect(onNavigate).toHaveBeenCalledWith('/settings/theme', { mode: 'replace' });
 		});
+	});
+
+	it('reports unloaded settings subpages as not ready synchronously even after PakkiSettingsRouteHost is loaded', async () => {
+		disposeRoutes = registerPakkiBatch4Routes({ isSignedIn: () => true });
+		const hostMatch = matchPakkiReactRoute('/settings/profile');
+		expect(hostMatch).not.toBeNull();
+		for (const desc of extractLazyRouteDescriptors(hostMatch!.entry.render(hostMatch!.params, hostMatch!.context))) {
+			await desc.preload();
+		}
+		expect(isPakkiRouteReadySync(hostMatch)).toBe(true);
+
+		const accountDataMatch = matchPakkiReactRoute('/settings/account-data');
+		expect(accountDataMatch).not.toBeNull();
+		expect(isPakkiRouteReadySync(accountDataMatch)).toBe(false);
+		const descriptors = extractLazyRouteDescriptors(accountDataMatch!.entry.render(accountDataMatch!.params, accountDataMatch!.context));
+		expect(descriptors.length).toBeGreaterThanOrEqual(2);
+		for (const desc of descriptors) {
+			await desc.preload();
+		}
+		expect(isPakkiRouteReadySync(accountDataMatch)).toBe(true);
 	});
 });
