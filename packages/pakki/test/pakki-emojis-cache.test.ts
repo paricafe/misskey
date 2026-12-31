@@ -4,6 +4,8 @@
  */
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { BACKGROUND_API_TIMEOUT_MS } from '@@/js/network.js';
+import type { TelemetryIngestPayload } from '@@/js/telemetry/buffer.js';
 import type * as Misskey from 'misskey-js';
 
 const idbStore = new Map<string, unknown>();
@@ -251,6 +253,122 @@ describe('Pakki custom emojis caching', () => {
 
 		await fetchCustomEmojisIfNeeded(false, { foreground: true });
 		expect(fetchSpy).toHaveBeenCalledTimes(1);
+		fetchSpy.mockRestore();
+	});
+
+	test('reports logical telemetry for emojis 304, 200, 502, invalid JSON, network error, timeout, and meta refresh without retries', async () => {
+		const { disposeExperienceTelemetry, initExperienceTelemetry } = await import('@@/js/telemetry/index.js');
+		const collectBeacons = async (run: () => Promise<void>) => {
+			disposeExperienceTelemetry();
+			const beacons: Blob[] = [];
+			const sendBeaconSpy = vi.spyOn(navigator, 'sendBeacon').mockImplementation((_url, data) => {
+				if (data instanceof Blob) beacons.push(data);
+				return true;
+			});
+			try {
+				initExperienceTelemetry({ ui: 'pakki', apiUrl: '/api', version: '2026.12.1-pari.8', sampleRate: 1, isDev: false });
+				await run();
+				disposeExperienceTelemetry({ flush: true });
+				return await Promise.all(beacons.map(async (b) => JSON.parse(await b.text()) as TelemetryIngestPayload));
+			} finally {
+				disposeExperienceTelemetry();
+				sendBeaconSpy.mockRestore();
+			}
+		};
+
+		const counterMap = (packets: TelemetryIngestPayload[]) =>
+			Object.fromEntries(packets.flatMap((p) => p.counters).map((c) => [`${c.name}:${c.scope}`, c.value]));
+
+		idbStore.set('emojis', [makeEmoji('cat')]);
+		idbStore.set('lastEmojisFetchedAt', Date.now() - 1000 * 60 * 60 * 7);
+		idbStore.set('emojisEtag', 'W/"etag-304"');
+		const jsonSpy = vi.fn();
+		const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValueOnce({
+			ok: false,
+			status: 304,
+			headers: new Headers({ etag: 'W/"etag-304"' }),
+			json: jsonSpy,
+		} as unknown as Response);
+		const session = await import('../src/runtime/session.js');
+		const packets304 = await collectBeacons(async () => {
+			await session.fetchCustomEmojisIfNeeded();
+		});
+		expect(jsonSpy).not.toHaveBeenCalled();
+		expect(counterMap(packets304)['api_total:emojis']).toBe(1);
+		expect(counterMap(packets304)['api_failed:emojis']).toBeUndefined();
+		expect(counterMap(packets304)['api_retry:emojis']).toBeUndefined();
+		expect(counterMap(packets304)['api_invalid_json:emojis']).toBeUndefined();
+		expect(packets304.flatMap((p) => p.histograms).some((h) => h.name === 'api_latency_ms' && h.scope === 'emojis')).toBe(true);
+
+		fetchSpy.mockResolvedValueOnce(Response.json({ emojis: [makeEmoji('dog')] }, { status: 200, headers: { etag: 'W/"etag-200"' } }));
+		const packets200 = await collectBeacons(async () => {
+			await session.fetchCustomEmojisIfNeeded(true);
+		});
+		expect(counterMap(packets200)['api_total:emojis']).toBe(1);
+		expect(counterMap(packets200)['api_failed:emojis']).toBeUndefined();
+		expect(counterMap(packets200)['api_retry:emojis']).toBeUndefined();
+
+		fetchSpy.mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }));
+		const packets502 = await collectBeacons(async () => {
+			await session.fetchCustomEmojisIfNeeded(true);
+		});
+		expect(counterMap(packets502)['api_total:emojis']).toBe(1);
+		expect(counterMap(packets502)['api_failed:emojis']).toBe(1);
+		expect(counterMap(packets502)['api_err_5xx:emojis']).toBe(1);
+		expect(counterMap(packets502)['api_retry:emojis']).toBeUndefined();
+
+		fetchSpy.mockResolvedValueOnce(new Response('<html>oops</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+		const packetsHtml = await collectBeacons(async () => {
+			await session.fetchCustomEmojisIfNeeded(true);
+		});
+		expect(counterMap(packetsHtml)['api_total:emojis']).toBe(1);
+		expect(counterMap(packetsHtml)['api_failed:emojis']).toBe(1);
+		expect(counterMap(packetsHtml)['api_invalid_json:emojis']).toBe(1);
+		expect(counterMap(packetsHtml)['api_retry:emojis']).toBeUndefined();
+
+		fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		const packetsNet = await collectBeacons(async () => {
+			await session.fetchCustomEmojisIfNeeded(true);
+		});
+		expect(counterMap(packetsNet)['api_total:emojis']).toBe(1);
+		expect(counterMap(packetsNet)['api_failed:emojis']).toBe(1);
+		expect(counterMap(packetsNet)['api_network_error:emojis']).toBe(1);
+		expect(counterMap(packetsNet)['api_retry:emojis']).toBeUndefined();
+
+		vi.useFakeTimers();
+		try {
+			fetchSpy.mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
+				init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+			}));
+			const packetsTimeout = await collectBeacons(async () => {
+				const pending = session.fetchCustomEmojisIfNeeded(true);
+				await vi.advanceTimersByTimeAsync(BACKGROUND_API_TIMEOUT_MS + 10);
+				await pending;
+			});
+			expect(counterMap(packetsTimeout)['api_total:emojis']).toBe(1);
+			expect(counterMap(packetsTimeout)['api_failed:emojis']).toBe(1);
+			expect(counterMap(packetsTimeout)['api_timeout:emojis']).toBe(1);
+			expect(counterMap(packetsTimeout)['api_retry:emojis']).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
+
+		fetchSpy.mockResolvedValueOnce(Response.json({ version: '2026.12.1-pari.8', name: 'Test' }, { status: 200 }));
+		const packetsMetaOk = await collectBeacons(async () => {
+			await session.refreshInstanceIfStale(true);
+		});
+		expect(counterMap(packetsMetaOk)['api_total:meta']).toBe(1);
+		expect(counterMap(packetsMetaOk)['api_failed:meta']).toBeUndefined();
+		expect(counterMap(packetsMetaOk)['api_retry:meta']).toBeUndefined();
+
+		fetchSpy.mockResolvedValueOnce(new Response('<html>bad</html>', { status: 200 }));
+		const packetsMetaInvalid = await collectBeacons(async () => {
+			await session.refreshInstanceIfStale(true);
+		});
+		expect(counterMap(packetsMetaInvalid)['api_total:meta']).toBe(1);
+		expect(counterMap(packetsMetaInvalid)['api_failed:meta']).toBe(1);
+		expect(counterMap(packetsMetaInvalid)['api_invalid_json:meta']).toBe(1);
+
 		fetchSpy.mockRestore();
 	});
 });

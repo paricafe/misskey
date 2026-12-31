@@ -6,7 +6,8 @@
 import { compareVersions, validate } from 'compare-versions';
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, version } from '@@/js/config.js';
-import { BACKGROUND_API_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
+import { BACKGROUND_API_TIMEOUT_MS, fetchJsonWithRetry, fetchWithTimeout } from '@@/js/network.js';
+import { recordApiResponseParseFailure } from '@@/js/telemetry/index.js';
 import { clearNoteReactionOutboxForAccount, pauseNoteReactionOutboxInMemory } from '@@/js/note-reaction-outbox.js';
 import {
 	clearAllTimelineSnapshots,
@@ -491,7 +492,7 @@ export async function refreshInstanceIfStale(
 	if (!force && refreshInstanceInFlight) return refreshInstanceInFlight;
 	const pending = (async () => {
 		try {
-			const res = await fetchWithTimeout(
+			const { res, parsed } = await fetchJsonWithRetry(
 				`${apiUrl}/meta`,
 				{
 					method: 'POST',
@@ -500,12 +501,18 @@ export async function refreshInstanceIfStale(
 					signal,
 					priority: 'low' as const,
 				},
-				BACKGROUND_API_TIMEOUT_MS,
-				(input, init) => window.fetch(input, init),
+				{
+					timeoutMs: BACKGROUND_API_TIMEOUT_MS,
+					retryable: false,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
 			);
-			if (res.ok) {
-				const meta = (await res.json()) as Misskey.entities.MetaDetailed;
-				setInstance(meta);
+			if (res.ok && parsed.kind === 'json') {
+				if (parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)) {
+					setInstance(parsed.data as Misskey.entities.MetaDetailed);
+				}
+			} else if (parsed.kind === 'invalid-json' || (res.status === 200 && parsed.kind !== 'json')) {
+				recordApiResponseParseFailure('meta', res.status, 'invalid_json');
 			}
 		} catch {
 		}
@@ -645,7 +652,7 @@ export async function fetchCustomEmojisIfNeeded(
 				: (lastEmojisValidatedAt > 0 ? lastEmojisValidatedAt : now);
 			const needsFullReconcile = emojisEtagDirty && (now - baselineFullAt) >= CUSTOM_EMOJIS_FULL_RECONCILE_INTERVAL_MS;
 			const sendEtag = !force && hasCached && !needsFullReconcile ? cachedEtag : null;
-			const res = await fetchWithTimeout(
+			const { res, parsed } = await fetchJsonWithRetry(
 				`${apiUrl}/emojis`,
 				{
 					method: 'GET',
@@ -654,24 +661,28 @@ export async function fetchCustomEmojisIfNeeded(
 					...(sendEtag ? { headers: { 'If-None-Match': sendEtag } } : {}),
 					priority: options?.foreground ? 'auto' : 'low',
 				},
-				BACKGROUND_API_TIMEOUT_MS,
-				(input, init) => window.fetch(input, init),
+				{
+					timeoutMs: BACKGROUND_API_TIMEOUT_MS,
+					retryable: false,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
 			);
 			if (gen !== emojiFetchGeneration) return customEmojisList;
 			const nextEtag = res.headers?.get?.('etag') ?? sendEtag;
-			if (res.status === 304 && hasCached) {
-				const now = Date.now();
-				lastEmojisValidatedAt = now;
-				void idbSet('lastEmojisFetchedAt', now).catch(() => {});
-				if (nextEtag && nextEtag !== cachedEtag) {
-					void idbSet('emojisEtag', nextEtag).catch(() => {});
+			if (res.status === 304) {
+				if (hasCached) {
+					const now = Date.now();
+					lastEmojisValidatedAt = now;
+					void idbSet('lastEmojisFetchedAt', now).catch(() => {});
+					if (nextEtag && nextEtag !== cachedEtag) {
+						void idbSet('emojisEtag', nextEtag).catch(() => {});
+					}
 				}
 				return customEmojisList;
 			}
-			if (res.ok) {
-				const data = (await res.json()) as { emojis?: Misskey.entities.EmojiSimple[] };
-				if (gen !== emojiFetchGeneration) return customEmojisList;
-				if (Array.isArray(data.emojis)) {
+			if (res.ok && parsed.kind === 'json') {
+				const data = parsed.data as { emojis?: Misskey.entities.EmojiSimple[] } | null;
+				if (data && Array.isArray(data.emojis)) {
 					let nextEmojis = data.emojis;
 					for (const m of mutations) {
 						nextEmojis = applyPakkiEmojiMutation(nextEmojis, m);
@@ -681,6 +692,8 @@ export async function fetchCustomEmojisIfNeeded(
 					emojisEtagDirty = mutations.length > 0;
 					setCustomEmojis(nextEmojis, nextEmojis.length > 0 ? (nextEtag ?? null) : null, { updateValidatedAt: true });
 				}
+			} else if (parsed.kind === 'invalid-json' || (res.status === 200 && parsed.kind !== 'json')) {
+				recordApiResponseParseFailure('emojis', res.status, 'invalid_json');
 			}
 		} catch {
 		} finally {

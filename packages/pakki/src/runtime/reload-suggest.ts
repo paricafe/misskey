@@ -4,8 +4,8 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
-import { recordPreloadRecovery } from '@@/js/telemetry/index.js';
+import { BOOT_CHECK_TIMEOUT_MS, fetchJsonWithRetry } from '@@/js/network.js';
+import { recordApiResponseParseFailure, recordPreloadRecovery } from '@@/js/telemetry/index.js';
 
 type ReloadReason = 'settings' | 'version';
 let reloadSuggested: ReloadReason | null = null;
@@ -59,7 +59,7 @@ export function watchModuleLoadFailures(
 		if (checking || (mountedAtError && reloadSuggested === 'version')) return;
 		checking = true;
 		try {
-			const response = await fetchWithTimeout(
+			const { res: response, parsed } = await fetchJsonWithRetry(
 				'/api/meta',
 				{
 					method: 'POST',
@@ -69,11 +69,23 @@ export function watchModuleLoadFailures(
 					credentials: 'omit',
 					signal: controller.signal,
 				},
-				BOOT_CHECK_TIMEOUT_MS,
-				(input, init) => window.fetch(input, init),
+				{
+					timeoutMs: BOOT_CHECK_TIMEOUT_MS,
+					retryable: false,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
 			);
-			if (!response.ok) return;
-			const meta = await response.json();
+			if (!response.ok) {
+				if (parsed.kind === 'invalid-json') {
+					recordApiResponseParseFailure('meta', response.status, 'invalid_json');
+				}
+				return;
+			}
+			if (parsed.kind !== 'json') {
+				recordApiResponseParseFailure('meta', response.status, 'invalid_json');
+				throw new SyntaxError('Invalid JSON response from /api/meta');
+			}
+			const meta = parsed.data as { version?: unknown } | null;
 			if (!controller.signal.aborted && typeof meta?.version === 'string' && meta.version.trim() && meta.version !== version) {
 				const mountedNow = options?.isMounted ? options.isMounted() : true;
 				if (!mountedNow) {
