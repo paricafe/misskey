@@ -16,7 +16,10 @@ import { IdService } from '@/core/IdService.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
-import Chart, { type KVs } from './core.js';
+import Chart, { ChartResyncStageError, type ChartResyncStage, type ChartResyncTimings, type KVs } from './core.js';
+
+export { ChartResyncStageError };
+export type { ChartResyncStage, ChartResyncTimings };
 import { ChartLoggerService } from './ChartLoggerService.js';
 import {
 	activeUsersSchema,
@@ -89,6 +92,10 @@ export class ApRequestChart extends Chart<typeof apRequestSchema> {
 export class DriveChart extends Chart<typeof driveSchema> {
 	constructor(@Inject(DI.db) db: DataSource, @Inject(DI.redis) redisClient: Redis.Redis, chartLoggerService: ChartLoggerService) {
 		super(db, redisClient, chartLoggerService.logger, 'drive', driveSchema);
+	}
+
+	protected override async tickMajor(): Promise<Partial<KVs<typeof driveSchema>>> {
+		return {};
 	}
 
 	@bindThis
@@ -213,7 +220,7 @@ export class NotesChart extends Chart<typeof notesSchema> {
 		super(db, redisClient, chartLoggerService.logger, 'notes', notesSchema);
 	}
 
-	protected async tickMajor(): Promise<Partial<KVs<typeof notesSchema>>> {
+	protected override async tickMajor(): Promise<Partial<KVs<typeof notesSchema>>> {
 		if (typeof this.notesRepository.createQueryBuilder === 'function') {
 			const row = await this.notesRepository.createQueryBuilder('note')
 				.select('COUNT(*) FILTER (WHERE note.userHost IS NULL)', 'local')
@@ -334,7 +341,7 @@ export class UsersChart extends Chart<typeof usersSchema> {
 		super(db, redisClient, chartLoggerService.logger, 'users', usersSchema);
 	}
 
-	protected async tickMajor(): Promise<Partial<KVs<typeof usersSchema>>> {
+	protected override async tickMajor(): Promise<Partial<KVs<typeof usersSchema>>> {
 		if (typeof this.usersRepository.createQueryBuilder === 'function') {
 			const row = await this.usersRepository.createQueryBuilder('user')
 				.select('COUNT(*) FILTER (WHERE user.host IS NULL)', 'local')

@@ -22,7 +22,7 @@ import { ReactionsBufferingService } from '@/core/ReactionsBufferingService.js';
 import { ReversiService } from '@/core/ReversiService.js';
 import { UserMutingService } from '@/core/UserMutingService.js';
 import { ChartManagementService } from '@/core/chart/ChartManagementService.js';
-import { DriveChart, NotesChart, UsersChart } from '@/core/chart/charts.js';
+import { ChartResyncStageError, DriveChart, NotesChart, UsersChart, type ChartResyncTimings } from '@/core/chart/charts.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { deepClone } from '@/misc/clone.js';
@@ -153,10 +153,50 @@ export class ResyncChartsProcessorService {
 	@bindThis
 	public async process(): Promise<void> {
 		this.logger.info('Resync charts...');
-		await this.driveChart.resync();
-		await this.notesChart.resync();
-		await this.usersChart.resync();
-		this.logger.succ('All charts successfully resynced.');
+		const jobStart = performance.now();
+		const summaries: ChartResyncTimings[] = [];
+		const targets = [
+			['drive', this.driveChart],
+			['notes', this.notesChart],
+			['users', this.usersChart],
+		] as const;
+
+		for (const [label, chart] of targets) {
+			const chartStart = performance.now();
+			try {
+				const raw = await chart.resync();
+				const fallbackMs = Math.max(0, Math.round(performance.now() - chartStart));
+				const timings: ChartResyncTimings = raw ?? {
+					chart: label,
+					aggregateMs: fallbackMs,
+					writeMs: 0,
+					totalMs: fallbackMs,
+					updatedColumns: 0,
+				};
+				summaries.push(timings);
+				this.logger.info(
+					`Resynced ${timings.chart} chart: aggregate=${timings.aggregateMs}ms write=${timings.writeMs}ms total=${timings.totalMs}ms (columns=${timings.updatedColumns})`,
+					timings,
+				);
+			} catch (err) {
+				const fallbackElapsed = Math.max(0, Math.round(performance.now() - chartStart));
+				const jobElapsedMs = Math.max(0, Math.round(performance.now() - jobStart));
+				const stage = err instanceof ChartResyncStageError ? err.stage : 'aggregate';
+				const chartName = err instanceof ChartResyncStageError ? err.chart : label;
+				const elapsedMs = err instanceof ChartResyncStageError ? err.elapsedMs : fallbackElapsed;
+				const aggregateMs = err instanceof ChartResyncStageError ? err.aggregateMs : fallbackElapsed;
+				const writeMs = err instanceof ChartResyncStageError ? err.writeMs : 0;
+				this.logger.error({
+					message: `Failed to resync ${chartName} chart during ${stage} after ${elapsedMs}ms (aggregate=${aggregateMs}ms, write=${writeMs}ms, jobElapsed=${jobElapsedMs}ms)`,
+					attributes: { chart: chartName, stage, elapsedMs, aggregateMs, writeMs, jobElapsedMs },
+					error: err,
+				});
+				throw err;
+			}
+		}
+
+		const totalMs = Math.max(0, Math.round(performance.now() - jobStart));
+		this.logger.succ(`All charts successfully resynced in ${totalMs}ms.`, { totalMs, charts: summaries });
 	}
 }
 

@@ -35,6 +35,50 @@ type TempColumnsForUnique<S extends Schema> = { [K in keyof S as `${typeof UNIQU
 type RawRecord<S extends Schema> = BaseRow & TempColumnsForUnique<S> & Columns<S>;
 type Commit<S extends Schema> = { [K in keyof S]?: S[K]['uniqueIncrement'] extends true ? string[] : number; };
 export type KVs<S extends Schema> = { [K in keyof S]: number; };
+export type ChartResyncStage = 'aggregate' | 'write';
+
+export interface ChartResyncTimings {
+	chart: string;
+	aggregateMs: number;
+	writeMs: number;
+	totalMs: number;
+	updatedColumns: number;
+}
+
+export class ChartResyncStageError extends Error {
+	public readonly chart: string;
+	public readonly stage: ChartResyncStage;
+	public readonly elapsedMs: number;
+	public readonly aggregateMs: number;
+	public readonly writeMs: number;
+
+	constructor(opts: {
+		chart: string;
+		stage: ChartResyncStage;
+		elapsedMs: number;
+		aggregateMs: number;
+		writeMs: number;
+		cause: unknown;
+	}) {
+		const causeMsg = opts.cause instanceof Error ? opts.cause.message : String(opts.cause);
+		super(
+			`Chart resync failed [chart=${opts.chart} stage=${opts.stage} elapsed=${opts.elapsedMs}ms aggregate=${opts.aggregateMs}ms write=${opts.writeMs}ms]: ${causeMsg}`,
+			{ cause: opts.cause },
+		);
+		this.name = opts.cause instanceof Error && opts.cause.name ? opts.cause.name : 'ChartResyncStageError';
+		this.chart = opts.chart;
+		this.stage = opts.stage;
+		this.elapsedMs = opts.elapsedMs;
+		this.aggregateMs = opts.aggregateMs;
+		this.writeMs = opts.writeMs;
+		if (opts.cause instanceof Error && opts.cause.stack) {
+			const frames = opts.cause.stack.split('\n').slice(1).join('\n');
+			if (frames) {
+				this.stack = `${this.name}: ${this.message}\n${frames}`;
+			}
+		}
+	}
+}
 type ChartResult<T extends Schema> = { [P in keyof T]: number[]; };
 
 type UnionToIntersection<T> = (T extends any ? (x: T) => any : never) extends (x: infer R) => any ? R : never;
@@ -152,6 +196,10 @@ export default abstract class Chart<T extends Schema> {
 		const { hour, day } = Chart.schemaToEntity(name, schema, grouped);
 		this.repositoryForHour = db.getRepository<BaseRow>(hour).extend(miRepository as MiRepository<BaseRow>);
 		this.repositoryForDay = db.getRepository<BaseRow>(day).extend(miRepository as MiRepository<BaseRow>);
+	}
+
+	public getChartName(): string {
+		return this.name;
 	}
 
 	private repo(span: Span) {
@@ -332,8 +380,46 @@ export default abstract class Chart<T extends Schema> {
 	}
 
 	@bindThis
-	public resync(group: string | null = null): Promise<void> {
-		return this.tick(true, group);
+	public async resync(group: string | null = null): Promise<ChartResyncTimings> {
+		const target = group != null ? `${this.name}:${group}` : this.name;
+		const totalStart = performance.now();
+		let stage: ChartResyncStage = 'aggregate';
+		let aggregateMs = 0;
+		let writeMs = 0;
+		let stageStart = totalStart;
+
+		try {
+			const data = await this.tickMajor(group);
+			const columns = {} as Record<string, number>;
+			for (const [k, v] of Object.entries(data) as ([string, number])[]) {
+				columns[colKey(k)] = clampToRange(v, this.schema[k].range);
+			}
+			const updatedColumns = Object.keys(columns).length;
+			aggregateMs = Math.max(0, Math.round(performance.now() - stageStart));
+
+			if (updatedColumns > 0) {
+				stage = 'write';
+				stageStart = performance.now();
+				const [logHour, logDay] = await Promise.all([this.claimCurrentLog(group, 'hour'), this.claimCurrentLog(group, 'day')]);
+				await Promise.all([
+					this.repositoryForHour.createQueryBuilder().update().set(columns as any).where('id = :id', { id: logHour.id }).execute(),
+					this.repositoryForDay.createQueryBuilder().update().set(columns as any).where('id = :id', { id: logDay.id }).execute(),
+				]);
+				writeMs = Math.max(0, Math.round(performance.now() - stageStart));
+			}
+
+			const totalMs = Math.max(0, Math.round(performance.now() - totalStart));
+			this.logger.info?.(`${target}: Resynced (aggregate=${aggregateMs}ms, write=${writeMs}ms, total=${totalMs}ms, columns=${updatedColumns})`);
+			return { chart: target, aggregateMs, writeMs, totalMs, updatedColumns };
+		} catch (err) {
+			const stageElapsed = Math.max(0, Math.round(performance.now() - stageStart));
+			if (stage === 'aggregate') aggregateMs = stageElapsed;
+			else writeMs = stageElapsed;
+			const elapsedMs = Math.max(0, Math.round(performance.now() - totalStart));
+			throw err instanceof ChartResyncStageError
+				? err
+				: new ChartResyncStageError({ chart: target, stage, elapsedMs, aggregateMs, writeMs, cause: err });
+		}
 	}
 
 	@bindThis
