@@ -768,6 +768,97 @@
 	padding: 12px 0;
 }
 
+@keyframes pakkiUserSkeletonPulse {
+	0%, 100% {
+		opacity: 0.55;
+	}
+	50% {
+		opacity: 0.9;
+	}
+}
+
+.previewBone {
+	display: block;
+	border-radius: var(--pakki-radius-xs, 8px);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control, var(--MI_THEME-panelHighlight));
+	animation: pakkiUserSkeletonPulse 1.3s ease-in-out infinite;
+}
+
+.previewBioBlock {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 44px;
+	padding: 14px 12px 10px;
+}
+
+.previewLineWide {
+	width: 78%;
+	height: 15px;
+}
+
+.previewLineMid {
+	width: 52%;
+	height: 15px;
+}
+
+.previewFieldsBlock {
+	min-height: 20px;
+	justify-content: center;
+}
+
+.previewFieldBar {
+	width: 48%;
+	height: 14px;
+}
+
+.previewStatItem {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	pointer-events: none;
+}
+
+.previewStatValue {
+	width: 38px;
+	height: 18px;
+}
+
+.previewFeedShell {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-height: 320px;
+}
+
+.previewSubTabsBar {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 48px;
+	padding: 4px 10px;
+	box-sizing: border-box;
+}
+
+.previewSubTabsTrack {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px;
+	border-radius: var(--pakki-radius-md, 14px);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control, var(--MI_THEME-panelHighlight));
+}
+
+.previewSubTabPill {
+	width: 64px;
+	height: 32px;
+	border-radius: var(--pakki-radius-sm, 10px);
+}
+
 @mixin narrowProfileLayout {
 	.profileCard {
 		--profile-padding: 10px;
@@ -817,6 +908,11 @@
 	.statsRow {
 		gap: 6px;
 	}
+
+	.previewBioBlock {
+		align-items: center;
+		padding: 12px 8px 8px;
+	}
 }
 
 @container (max-width: 500px) {
@@ -839,5 +935,9 @@
 	.clipCard,
 	.listCard {
 		transition: none;
+	}
+
+	.previewBone {
+		animation: none;
 	}
 }

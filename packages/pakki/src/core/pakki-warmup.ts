@@ -59,6 +59,7 @@ let activeApiBusy: ApiBusyMonitor | null = null;
 let unsubscribeApiCount: (() => void) | null = null;
 let unsubscribeNoteDeleted: (() => void) | null = null;
 let bootManaged = false;
+let activeIdleWarmupHolds = 0;
 const settledRouteLoaders = new WeakSet<() => Promise<unknown>>();
 const NAV_DATA_PREFETCH_COOLDOWN_MS = 15_000;
 const navIntentCooldownByKey = new Map<string, number>();
@@ -114,7 +115,7 @@ function getScheduler(): WarmupScheduler {
 	const notify = () => activeScheduler?.notifyStateChanged();
 	activeUserActivity = createUserActivityMonitor({ cooldownMs: 300, onIdle: notify });
 	activeApiBusy = createApiBusyMonitor({
-		getInFlightCount: getPendingPakkiForegroundApiCount,
+		getInFlightCount: () => getPendingPakkiForegroundApiCount() + activeIdleWarmupHolds,
 		cooldownMs: 250,
 		onIdle: notify,
 	});
@@ -319,10 +320,21 @@ export function fetchPakkiUserDetailWithIntent(
 			bypassCache: options?.bypassIntentCache,
 			onPrefetchConsumed: (value) => {
 				if (value?.user?.host === null && value.user.id !== accountId) {
-					void pakkiApi('users/show', { userId: value.user.id }, undefined, undefined, {
-						silent: true,
-						priority: 'low',
-					}).catch(() => {});
+					enqueuePakkiWarmup({
+						id: `page:user-view:${value.user.id}`,
+						group: 'page:user-view',
+						lane: 'idle',
+						priority: 3,
+						mode: 'repeatable',
+						resource: 'network',
+						allowOnSaveData: false,
+						run: async (signal) => {
+							await pakkiApi('users/show', { userId: value.user.id }, signal, undefined, {
+								silent: true,
+								priority: 'low',
+							}).catch(() => {});
+						},
+					});
 				}
 			},
 		},
@@ -585,8 +597,70 @@ export function isPakkiBootManaged(): boolean {
 	return bootManaged;
 }
 
+export function holdPakkiIdleWarmup(): () => void {
+	activeIdleWarmupHolds += 1;
+	activeApiBusy?.notifyCountChanged();
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		activeIdleWarmupHolds = Math.max(0, activeIdleWarmupHolds - 1);
+		activeApiBusy?.notifyCountChanged();
+	};
+}
+
+export function schedulePakkiPostRenderIdle(task: () => void, timeoutMs = 1200): () => void {
+	if (typeof window === 'undefined') {
+		task();
+		return () => {};
+	}
+	let cancelled = false;
+	let rafId: number | null = null;
+	let idleId: number | null = null;
+	let timerId: number | null = null;
+	const run = () => {
+		if (cancelled) return;
+		cancelled = true;
+		task();
+	};
+	const enqueueIdle = () => {
+		rafId = null;
+		if (cancelled) return;
+		if (typeof window.requestIdleCallback === 'function') {
+			idleId = window.requestIdleCallback(() => {
+				idleId = null;
+				run();
+			}, { timeout: timeoutMs });
+		} else {
+			timerId = window.setTimeout(() => {
+				timerId = null;
+				run();
+			}, 120);
+		}
+	};
+	if (typeof window.requestAnimationFrame === 'function') {
+		rafId = window.requestAnimationFrame(enqueueIdle);
+	} else {
+		enqueueIdle();
+	}
+	return () => {
+		if (cancelled) return;
+		cancelled = true;
+		if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+			window.cancelAnimationFrame(rafId);
+		}
+		if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+			window.cancelIdleCallback(idleId);
+		}
+		if (timerId !== null) {
+			window.clearTimeout(timerId);
+		}
+	};
+}
+
 export function disposePakkiWarmup(): void {
 	bootManaged = false;
+	activeIdleWarmupHolds = 0;
 	navIntentCooldownByKey.clear();
 	unsubscribeNoteDeleted?.();
 	unsubscribeNoteDeleted = null;

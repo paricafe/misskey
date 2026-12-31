@@ -14,9 +14,9 @@ import {
 } from '@@/js/network.js';
 import type { ApiSyncErrorKind } from '@@/js/network.js';
 import { pakkiApi } from '../../core/api-client.js';
-import { fetchPakkiUserDetailWithIntent } from '../../core/pakki-warmup.js';
+import { fetchPakkiUserDetailWithIntent, holdPakkiIdleWarmup, schedulePakkiPostRenderIdle } from '../../core/pakki-warmup.js';
 import { findPakkiUserByAcct, getPakkiTimelineCacheVersion, ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { normalizeAsciiHost } from '../../mfm/instance-info.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
@@ -175,8 +175,8 @@ export function usePakkiUserLoader(
 	},
 ) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
-	const effectiveLocalHost = options?.localHost ?? snapshot?.localHost ?? localHost;
+	const snapshotLocalHost = usePakkiSnapshotField('localHost');
+	const effectiveLocalHost = options?.localHost ?? snapshotLocalHost ?? localHost;
 	const includeInitialNotesRef = useRef(options?.includeInitialNotes ?? false);
 	includeInitialNotesRef.current = options?.includeInitialNotes ?? false;
 	const onUserFetchedRef = useRef(options?.onUserFetched);
@@ -562,8 +562,8 @@ export type PakkiUserPageProps = {
 };
 
 export function PakkiUserPage(props: PakkiUserPageProps) {
-	const snapshot = useOptionalPakkiSnapshot();
-	const activeLocalHost = snapshot?.localHost ?? localHost;
+	const snapshotLocalHost = usePakkiSnapshotField('localHost');
+	const activeLocalHost = snapshotLocalHost ?? localHost;
 	const normalizedKey = normalizePakkiUserAcctKey(props.acct, activeLocalHost);
 	return h(PakkiUserPageInner, {
 		key: normalizedKey,
@@ -580,9 +580,14 @@ function PakkiUserPageInner({
 	style,
 }: PakkiUserPageProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const snapshotLocalHost = usePakkiSnapshotField('localHost');
+	const snapshotFullPath = usePakkiSnapshotField('fullPath');
+	const snapshotUser = usePakkiSnapshotField('user');
+	const animation = usePakkiSnapshotField('animation');
+	const devMode = usePakkiSnapshotField('devMode');
+	const enableHorizontalSwipe = usePakkiSnapshotField('enableHorizontalSwipe');
 	const noteCtx = usePakkiNoteContext();
-	const activeLocalHost = snapshot?.localHost ?? localHost;
+	const activeLocalHost = snapshotLocalHost ?? localHost;
 
 	const acctKey = useMemo(
 		() => normalizePakkiUserAcctKey(acct, activeLocalHost),
@@ -599,6 +604,8 @@ function PakkiUserPageInner({
 	});
 
 	const mountedCacheVersionRef = useRef(getPakkiTimelineCacheVersion());
+	const warmupHoldReleaseRef = useRef<(() => void) | null>(null);
+	const warmupReleaseCancelRef = useRef<(() => void) | null>(null);
 
 	const initialTabCandidate = page != null ? resolvePakkiUserTab(page) : (savedReturn?.activeTab ?? resolvePakkiUserTab(page));
 	const shouldFetchInitialNotes = !disableNotes && !savedReturn && (initialTabCandidate === 'overview' || initialTabCandidate === 'notes');
@@ -623,6 +630,32 @@ function PakkiUserPageInner({
 			mountedCacheVersionRef.current = getPakkiTimelineCacheVersion();
 		},
 	});
+
+	useLayoutEffect(() => {
+		if (loading) {
+			warmupReleaseCancelRef.current?.();
+			warmupReleaseCancelRef.current = null;
+			if (warmupHoldReleaseRef.current == null) {
+				warmupHoldReleaseRef.current = holdPakkiIdleWarmup();
+			}
+			return undefined;
+		}
+		if (warmupHoldReleaseRef.current != null && warmupReleaseCancelRef.current == null) {
+			warmupReleaseCancelRef.current = schedulePakkiPostRenderIdle(() => {
+				warmupReleaseCancelRef.current = null;
+				warmupHoldReleaseRef.current?.();
+				warmupHoldReleaseRef.current = null;
+			}, 1200);
+		}
+		return undefined;
+	}, [loading]);
+
+	useEffect(() => () => {
+		warmupReleaseCancelRef.current?.();
+		warmupReleaseCancelRef.current = null;
+		warmupHoldReleaseRef.current?.();
+		warmupHoldReleaseRef.current = null;
+	}, []);
 
 	const latestUserRef = useRef(user);
 	latestUserRef.current = user;
@@ -771,7 +804,7 @@ function PakkiUserPageInner({
 
 	useLayoutEffect(() => {
 		if (!savedProfiles || !savedSession) return;
-		const livePath = snapshot?.fullPath ?? (
+		const livePath = snapshotFullPath ?? (
 			typeof window !== 'undefined'
 				? `${window.location.pathname}${window.location.search}${window.location.hash}`
 				: undefined
@@ -780,9 +813,9 @@ function PakkiUserPageInner({
 			syncActiveHistoryEntry(prevCommittedTabRef.current);
 		}
 		prevCommittedTabRef.current = activeTab;
-	}, [activeTab, isMatchingProfileRoutePath, page, savedProfiles, savedSession, snapshot?.fullPath, syncActiveHistoryEntry]);
+	}, [activeTab, isMatchingProfileRoutePath, page, savedProfiles, savedSession, snapshotFullPath, syncActiveHistoryEntry]);
 	const lastSelfNavigatedPathRef = useRef<string | null>(null);
-	const prevSnapshotPathRef = useRef<string | undefined>(snapshot?.fullPath);
+	const prevSnapshotPathRef = useRef<string | undefined>(snapshotFullPath);
 
 	const prevPagePropRef = useRef(page);
 	useEffect(() => {
@@ -791,7 +824,7 @@ function PakkiUserPageInner({
 		setActiveTab(resolvePakkiUserTab(page));
 	}, [page]);
 
-	const viewer = resolvePakkiUserViewer(snapshot, noteCtx);
+	const viewer = resolvePakkiUserViewer(snapshotUser, noteCtx);
 	const normalizedParsedHost = useMemo(
 		() => normalizePakkiAcctHost(parsedAcct.host, activeLocalHost),
 		[activeLocalHost, parsedAcct.host],
@@ -806,17 +839,17 @@ function PakkiUserPageInner({
 		const isRedirectableFallback = (
 			(REMOVED_USER_TABS.has(page) || PAKKI_EXCLUDED_USER_TABS.has(page) || (resolved === 'overview' && page !== 'home' && page !== 'overview'))
 		);
-		if (!isRedirectableFallback || !snapshot?.fullPath) return;
-		const currentPathname = stripQueryAndHash(snapshot.fullPath);
+		if (!isRedirectableFallback || !snapshotFullPath) return;
+		const currentPathname = stripQueryAndHash(snapshotFullPath);
 		const overviewPath = `/@${canonicalAcct}`;
 		if (currentPathname.startsWith('/@') && currentPathname !== overviewPath) {
 			lastSelfNavigatedPathRef.current = overviewPath;
 			bridge?.actions.navigate(overviewPath, { mode: 'replace' });
 		}
-	}, [bridge, canonicalAcct, page, snapshot?.fullPath]);
+	}, [bridge, canonicalAcct, page, snapshotFullPath]);
 
 	useEffect(() => {
-		const nextFullPath = snapshot?.fullPath;
+		const nextFullPath = snapshotFullPath;
 		if (!nextFullPath || nextFullPath === prevSnapshotPathRef.current) return;
 		prevSnapshotPathRef.current = nextFullPath;
 		if (nextFullPath === lastSelfNavigatedPathRef.current) {
@@ -830,32 +863,33 @@ function PakkiUserPageInner({
 		if (urlSegment !== 'following' && urlSegment !== 'followers') {
 			setActiveTab(resolvePakkiUserTab(urlSegment));
 		}
-	}, [snapshot?.fullPath]);
+	}, [snapshotFullPath]);
 
-	const { pageRef, arrival, hasOrigin } = usePakkiProfileArrival(canonicalAcct, activeTab === 'overview' && !errorKind && !cacheBlocked && snapshot?.animation !== false, user?.id);
+	const { pageRef, arrival, hasOrigin } = usePakkiProfileArrival(canonicalAcct, activeTab === 'overview' && !errorKind && !cacheBlocked && animation !== false, user?.id);
 
 	const preview = useMemo(() => {
 		if (!loading || cacheBlocked) return null;
-		if (arrival) return arrival.user ?? { ...parsedAcct, name: arrival.name, avatarUrl: arrival.avatarUrl };
+		if (arrival) return arrival.user ?? findPakkiUserByAcct(canonicalAcct) ?? { ...parsedAcct, name: arrival.name, avatarUrl: arrival.avatarUrl };
 		return findPakkiUserByAcct(canonicalAcct) ?? null;
 	}, [arrival, cacheBlocked, canonicalAcct, loading, parsedAcct]);
 
+	const showPendingTabs = loading && !cacheBlocked && errorKind == null;
 	const headerTabs = useMemo(() => (
-		user || preview
+		user || preview || showPendingTabs
 			? buildPakkiUserHeaderTabs({
 				user,
 				viewer,
 				activeTab,
-				devMode: snapshot?.devMode,
+				devMode,
 			})
 			: []
-	), [activeTab, preview, snapshot?.devMode, user, viewer]);
+	), [activeTab, devMode, preview, showPendingTabs, user, viewer]);
 
 	const handleTabChange = useCallback((nextRaw: string) => {
 		const nextTab = resolvePakkiUserTab(nextRaw);
 		setActiveTab(nextTab);
-		if (snapshot?.fullPath && canonicalAcct) {
-			const cleanPath = stripQueryAndHash(snapshot.fullPath);
+		if (snapshotFullPath && canonicalAcct) {
+			const cleanPath = stripQueryAndHash(snapshotFullPath);
 			if (cleanPath.startsWith('/@')) {
 				const nextPath = nextTab === 'overview' ? `/@${canonicalAcct}` : `/@${canonicalAcct}/${nextTab}`;
 				if (nextPath !== cleanPath) {
@@ -864,7 +898,7 @@ function PakkiUserPageInner({
 				}
 			}
 		}
-	}, [bridge, canonicalAcct, snapshot?.fullPath]);
+	}, [bridge, canonicalAcct, snapshotFullPath]);
 
 	const handleHomeNavigate = useCallback((path: string) => {
 		if (canonicalAcct && path === `/@${canonicalAcct}/notes`) {
@@ -959,8 +993,8 @@ function PakkiUserPageInner({
 					tabs: headerTabs,
 					tab: activeTab,
 					onTabChange: handleTabChange,
-					animation: snapshot?.animation ?? true,
-					enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+					animation: animation ?? true,
+					enableHorizontalSwipe: enableHorizontalSwipe ?? true,
 					renderPane: (key, state) => {
 						const tab = resolvePakkiUserTab(key);
 						return h(PakkiUserPaneContext.Provider, { value: { ...state, tab, initialNotes, savedSession } }, renderTab(user, tab));
@@ -989,13 +1023,49 @@ function PakkiUserPageInner({
 		}
 
 		if (preview) {
+			const showOverviewSkeleton = activeTab === 'overview';
+			const showFeedSkeleton = !disableNotes && (activeTab === 'overview' || activeTab === 'notes');
 			return h('div', { className: cx('_spacer', styles.pageSpacer), 'aria-busy': true },
 				h('div', { className: styles.profileRoot },
 					h('div', { className: styles.profileMain },
-						h('div', { className: styles.profileCard, 'data-pakki-user-profile-card': 'preview' },
-							h(PakkiProfileHeading, { user: preview }),
+						h('div', {
+							className: styles.profileCard,
+							'data-pakki-user-profile-card': 'preview',
+							'data-pakki-user-skeleton': 'true',
+						},
+						h(PakkiProfileHeading, { user: preview }),
+						showOverviewSkeleton && h(Fragment, null,
+							h('div', { className: styles.previewBioBlock, 'aria-hidden': true },
+								h('span', { className: cx(styles.previewBone, styles.previewLineWide) }),
+								h('span', { className: cx(styles.previewBone, styles.previewLineMid) }),
+							),
+							h('div', { className: cx(styles.fieldsBox, styles.previewFieldsBlock), 'aria-hidden': true },
+								h('span', { className: cx(styles.previewBone, styles.previewFieldBar) }),
+							),
+							h('div', { className: styles.statsRow, 'data-pakki-user-skeleton-stats': 'true', 'aria-hidden': true },
+								(['notes', 'following', 'followers'] as const).map((statKey) => h('div', {
+									key: statKey,
+									className: cx(styles.statLink, styles.previewStatItem),
+								},
+								h('span', { className: cx(styles.previewBone, styles.previewStatValue) }),
+								h('span', { className: styles.statLabel }, pakkiI18n.ts[statKey]),
+								)),
+							),
 						),
-						h(PakkiLoading),
+						),
+						showFeedSkeleton
+							? h('div', { className: styles.previewFeedShell },
+								h('div', { className: styles.previewSubTabsBar, 'aria-hidden': true },
+									h('div', { className: styles.previewSubTabsTrack },
+										[0, 1, 2, 3].map((idx) => h('span', {
+											key: idx,
+											className: cx(styles.previewBone, styles.previewSubTabPill),
+										})),
+									),
+								),
+								h(PakkiLoading),
+							)
+							: h(PakkiLoading),
 					),
 				),
 			);

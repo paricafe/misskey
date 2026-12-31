@@ -1819,3 +1819,215 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 		expect(host.querySelector('[data-pakki-result="error"]')).not.toBeNull();
 	});
 });
+
+describe('Phase 3 user tab gating, skeleton, and warmup hold', () => {
+	it('gates hidden warm reactions, clips, and lists panes until active, visible, or selected without overwriting savedSession', async () => {
+		const { PakkiUserPaneContext, PakkiUserTabs } = await import('../src/pages/user/PakkiUserTabs.js');
+		const alice = makeUserDetailed({ id: 'u-gated', username: 'gated', host: null, publicReactions: true });
+		const reactedNote = makeNote({ id: 'rn-gated', text: 'Gated reaction note' });
+		const { apiCalls } = installRuntimeMock((endpoint) => {
+			if (endpoint === 'users/reactions') {
+				return [{ id: 'rx-gated', createdAt: '2026-04-01T12:00:00.000Z', type: '❤️', note: reactedNote }];
+			}
+			if (endpoint === 'users/clips') {
+				return [{
+					id: 'clip-gated',
+					createdAt: '2026-03-01T00:00:00.000Z',
+					lastClippedAt: '2026-04-01T00:00:00.000Z',
+					userId: alice.id,
+					user: alice,
+					name: 'Gated Clip',
+					description: null,
+					isPublic: true,
+					favoritedCount: 0,
+					isFavorited: false,
+					notesCount: 1,
+				}];
+			}
+			if (endpoint === 'users/lists/list') {
+				return [{ id: 'list-gated', createdAt: '2026-03-01T00:00:00.000Z', name: 'Gated List', userIds: [], isPublic: true }];
+			}
+			return [];
+		});
+
+		const cases: Array<{
+			tab: 'reactions' | 'clips' | 'lists';
+			endpoint: string;
+			selector: string;
+			assertSaved: (saved: NonNullable<import('../src/pages/user/PakkiUserTabs.js').PakkiUserSavedSession>) => void;
+		}> = [
+			{ tab: 'reactions', endpoint: 'users/reactions', selector: '[data-pakki-user-reaction="rx-gated"]', assertSaved: (s) => expect(s.reactions).toBeUndefined() },
+			{ tab: 'clips', endpoint: 'users/clips', selector: '[data-pakki-user-clip="clip-gated"]', assertSaved: (s) => expect(s.clips).toBeUndefined() },
+			{ tab: 'lists', endpoint: 'users/lists/list', selector: '[data-pakki-user-list-item="list-gated"]', assertSaved: (s) => expect(s.lists).toBeUndefined() },
+		];
+
+		for (const item of cases) {
+			apiCalls.length = 0;
+			const onReady = vi.fn();
+			const savedSession = { subTabs: {}, notes: new Map(), flushers: new Set<() => void>() };
+			const makePane = (active: boolean, visible: boolean, selected = false) => ({
+				tab: item.tab,
+				active,
+				visible,
+				selected,
+				onReady,
+				initialNotes: new Map(),
+				savedSession,
+			});
+
+			const el = mount(withProviders(
+				createElement(PakkiUserPaneContext.Provider, { value: makePane(false, false, false) },
+					createElement(PakkiUserTabs, { user: alice, tab: item.tab }),
+				),
+			));
+			const root = roots.at(-1)!;
+			await flushAsync();
+			expect(apiCalls.filter((c) => c.endpoint === item.endpoint)).toHaveLength(0);
+			expect(onReady).not.toHaveBeenCalledWith(item.tab, true);
+			for (const flush of savedSession.flushers) flush();
+			item.assertSaved(savedSession);
+
+			act(() => {
+				root.render(withProviders(
+					createElement(PakkiUserPaneContext.Provider, { value: makePane(false, true, false) },
+						createElement(PakkiUserTabs, { user: alice, tab: item.tab }),
+					),
+				));
+			});
+			await flushAsync(8);
+			expect(apiCalls.filter((c) => c.endpoint === item.endpoint)).toHaveLength(1);
+			expect(el.querySelector(item.selector)).not.toBeNull();
+
+			act(() => {
+				root.render(withProviders(
+					createElement(PakkiUserPaneContext.Provider, { value: makePane(false, false, false) },
+						createElement(PakkiUserTabs, { user: alice, tab: item.tab }),
+					),
+				));
+			});
+			await flushAsync();
+			expect(apiCalls.filter((c) => c.endpoint === item.endpoint)).toHaveLength(1);
+			if (item.tab === 'lists') {
+				expect(el.querySelector(item.selector)).not.toBeNull();
+			}
+
+			act(() => {
+				root.render(withProviders(
+					createElement(PakkiUserPaneContext.Provider, { value: makePane(false, true, false) },
+						createElement(PakkiUserTabs, { user: alice, tab: item.tab }),
+					),
+				));
+			});
+			await flushAsync();
+			expect(apiCalls.filter((c) => c.endpoint === item.endpoint)).toHaveLength(1);
+			expect(el.querySelector(item.selector)).not.toBeNull();
+		}
+
+		apiCalls.length = 0;
+		const queuedPane = {
+			tab: 'clips' as const,
+			active: false,
+			visible: false,
+			selected: true,
+			onReady: vi.fn(),
+			initialNotes: new Map(),
+		};
+		mount(withProviders(
+			createElement(PakkiUserPaneContext.Provider, { value: queuedPane },
+				createElement(PakkiUserTabs, { user: alice, tab: 'clips' }),
+			),
+		));
+		await flushAsync(8);
+		expect(apiCalls.filter((c) => c.endpoint === 'users/clips')).toHaveLength(1);
+	});
+
+	it('renders cached UserLite skeleton proportions and preserves header tabs on cold load', async () => {
+		const { ingestPakkiUsers } = await import('../src/core/entity-store.js');
+		const lite = makeUserLite({ id: 'u-skel', username: 'skel', name: 'Skeleton Alice' });
+		ingestPakkiUsers([lite]);
+		const detailGate = Promise.withResolvers<Misskey.entities.UserDetailed>();
+		installRuntimeMock(async (endpoint) => {
+			if (endpoint === 'users/detail') {
+				return { user: await detailGate.promise, notes: [], mediaNotes: null, featuredNotes: null };
+			}
+			return [];
+		});
+		const tb = makeTestBridge({ fullPath: '/@skel' });
+		const el = mount(withProviders(createElement(PakkiUserPage, { acct: 'skel' }), { bridge: tb.bridge }));
+		expect(el.querySelector('[data-pakki-user-skeleton="true"]')).not.toBeNull();
+		expect(el.querySelector('[data-pakki-user-skeleton-stats="true"]')).not.toBeNull();
+		expect(el.textContent).toContain('Skeleton Alice');
+		await act(async () => { detailGate.resolve(makeUserDetailed({ id: 'u-skel', username: 'skel', name: 'Skeleton Alice' })); });
+		await flushAsync();
+		expect(el.querySelector('[data-pakki-user-skeleton="true"]')).toBeNull();
+
+		const coldGate = Promise.withResolvers<Misskey.entities.UserDetailed>();
+		installRuntimeMock(async (endpoint) => {
+			if (endpoint === 'users/detail') {
+				return { user: await coldGate.promise, notes: [], mediaNotes: null, featuredNotes: null };
+			}
+			return [];
+		});
+		const coldEl = mount(withProviders(createElement(PakkiUserPage, { acct: 'colduser' }), { bridge: makeTestBridge({ fullPath: '/@colduser' }).bridge }));
+		expect(coldEl.querySelector('[data-pakki-user-skeleton="true"]')).toBeNull();
+		expect(coldEl.querySelectorAll('[role="tab"], [data-pakki-tab-indicator]').length).toBeGreaterThan(0);
+		await act(async () => { coldGate.resolve(makeUserDetailed({ id: 'u-cold', username: 'colduser', name: 'Cold User' })); });
+		await flushAsync();
+	});
+
+	it('holds idle warmup tasks during users/detail loading and releases them on post-render idle', async () => {
+		vi.useFakeTimers();
+		const { disposePakkiWarmup, enqueuePakkiWarmup } = await import('../src/core/pakki-warmup.js');
+		const rafQueue: FrameRequestCallback[] = [];
+		const idleQueue: Array<() => void> = [];
+		const origRic = (window as { requestIdleCallback?: unknown }).requestIdleCallback;
+		const origCic = (window as { cancelIdleCallback?: unknown }).cancelIdleCallback;
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => rafQueue.push(cb));
+		(window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback = (cb) => idleQueue.push(cb);
+		(window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback = () => {};
+
+		try {
+			const detailGate = Promise.withResolvers<Misskey.entities.UserDetailed>();
+			installRuntimeMock(async (endpoint) => {
+				if (endpoint === 'users/detail') {
+					return { user: await detailGate.promise, notes: [], mediaNotes: null, featuredNotes: null };
+				}
+				return [];
+			});
+			const idleSpy = vi.fn();
+			enqueuePakkiWarmup({
+				id: 'test:user-hold-idle',
+				group: 'test:hold',
+				lane: 'idle',
+				priority: 3,
+				mode: 'repeatable',
+				resource: 'network',
+				allowOnSaveData: true,
+				run: idleSpy,
+			});
+
+			mount(withProviders(createElement(PakkiUserPage, { acct: 'helduser' })));
+			await flushAsync();
+			act(() => { vi.advanceTimersByTime(2500); });
+			while (idleQueue.length > 0) act(() => { idleQueue.shift()?.(); });
+			expect(idleSpy).not.toHaveBeenCalled();
+
+			await act(async () => {
+				detailGate.resolve(makeUserDetailed({ id: 'u-held', username: 'helduser', name: 'Held User' }));
+			});
+			await flushAsync();
+			expect(idleSpy).not.toHaveBeenCalled();
+
+			act(() => { while (rafQueue.length > 0) rafQueue.shift()?.(performance.now()); });
+			act(() => { while (idleQueue.length > 0) idleQueue.shift()?.(); });
+			act(() => { vi.advanceTimersByTime(500); });
+			while (idleQueue.length > 0) act(() => { idleQueue.shift()?.(); });
+			await flushAsync();
+			expect(idleSpy).toHaveBeenCalledTimes(1);
+		} finally {
+			disposePakkiWarmup();
+			(window as unknown as { requestIdleCallback?: unknown }).requestIdleCallback = origRic;
+			(window as unknown as { cancelIdleCallback?: unknown }).cancelIdleCallback = origCic;
+		}
+	});
+});

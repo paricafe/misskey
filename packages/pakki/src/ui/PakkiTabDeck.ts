@@ -19,6 +19,7 @@ export type PakkiTabDeckKind = 'timeline' | 'user' | 'user-notes';
 export type PakkiTabPaneState = {
 	active: boolean;
 	visible: boolean;
+	selected?: boolean;
 	onReady: (key: string, ready: boolean) => void;
 };
 
@@ -208,7 +209,7 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 				'aria-hidden': !active || !current,
 				inert: !active || !current,
 				style: { '--slot': slot < 0 ? Math.sign(i - shownIndex) : slot - center } as CSSProperties,
-			}, renderPane(key, { active, visible, onReady }));
+			}, renderPane(key, { active, visible, selected: key === selected, onReady }));
 		})),
 	);
 }

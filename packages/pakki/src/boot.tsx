@@ -762,10 +762,10 @@ async function bootPakki(): Promise<void> {
 				id: 'boot:emojis-sync',
 				group: 'boot:sync',
 				lane: 'idle',
-				priority: hasCached ? 1 : 0,
+				priority: hasCached ? 3 : 2,
 				mode: 'repeatable',
 				resource: 'network',
-				allowOnSaveData: true,
+				allowOnSaveData: false,
 				run: async () => {
 					await fetchCustomEmojisIfNeeded();
 				},
@@ -802,10 +802,10 @@ async function bootPakki(): Promise<void> {
 		initializeSw();
 
 		// P0: Core interactive dialogs & overlays (staggered idle queue)
-		enqueuePakkiTaskWarmup('overlay:media-lightbox', warmupPakkiMediaLightbox, 0);
+		enqueuePakkiTaskWarmup('overlay:media-lightbox', warmupPakkiMediaLightbox, 1);
 		enqueuePakkiTaskWarmup('overlay:emoji-picker', () => warmupPakkiEmojiPickerDialog().then(() => {
 			initPakkiEmojiWarmup();
-		}), 0);
+		}), 1);
 		if (current?.token) {
 			enqueuePakkiTaskWarmup('overlay:drive-file-select', warmupPakkiDriveFileSelectDialog, 0);
 			enqueuePakkiTaskWarmup('overlay:uploader', warmupPakkiUploaderDialog, 0);
