@@ -6,7 +6,12 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { cx, h } from '../shell/h.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
-import { cancelPakkiRouteOnHover, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
+import {
+	cancelPakkiRouteOnHover,
+	prefetchPakkiRoute,
+	prefetchPakkiRouteChunks,
+	prefetchPakkiRouteOnHover,
+} from '../core/pakki-warmup.js';
 import styles from './pakki-ui-form.module.scss';
 import type { CSSProperties, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 
@@ -249,9 +254,13 @@ export function PakkiButton({
 			: undefined;
 		const prefetchPress = canPrefetch
 			? (ev: ReactPointerEvent<HTMLAnchorElement>) => {
-				if (ev.pointerType && ev.pointerType !== 'mouse') return;
-				if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-				prefetchPakkiRoute(to!);
+				if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+				if (!ev.pointerType || ev.pointerType === 'mouse') {
+					if (ev.button !== 0) return;
+					prefetchPakkiRoute(to!);
+				} else {
+					prefetchPakkiRouteChunks(to!);
+				}
 			}
 			: undefined;
 		return h('a', {

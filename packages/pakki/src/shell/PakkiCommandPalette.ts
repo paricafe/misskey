@@ -4,6 +4,11 @@
  */
 
 import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+	cancelPakkiRouteChunksOnHover,
+	prefetchPakkiRouteChunks,
+	prefetchPakkiRouteChunksOnHover,
+} from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { acquirePakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
@@ -76,6 +81,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 					icon: item.icon,
 					keywords: [item.id, to, item.label],
 					group: 'navigation',
+					to,
 					run: () => actions.navigate(to),
 				}];
 			});
@@ -147,6 +153,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 				icon: 'ti ti-search',
 				keywords: [trimmed],
 				group: 'action' as const,
+				to: resolved.path,
 				run: () => actions.navigate(resolved.path),
 			},
 		];
@@ -165,6 +172,13 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		if (top < 0) el.scrollTop += top;
 		else if (overflow > 0) el.scrollTop += overflow;
 	}, [isOpen, activeIndex, query]);
+
+	const activeTo = visible && isOpen ? results.at(activeIndex)?.to : undefined;
+	useEffect(() => {
+		if (!activeTo) return undefined;
+		prefetchPakkiRouteChunksOnHover(activeTo);
+		return () => cancelPakkiRouteChunksOnHover(activeTo);
+	}, [activeTo]);
 
 	if (!visible) return null;
 
@@ -240,6 +254,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 				'aria-selected': idx === activeIndex,
 				className: cx(styles.paletteItem, idx === activeIndex && styles.paletteItemActive),
 				onMouseMove: () => setActiveIndex(idx),
+				onPointerDown: item.to ? () => prefetchPakkiRouteChunks(item.to!) : undefined,
 				onClick: () => runItem(item),
 			},
 			h('i', { className: item.icon }),

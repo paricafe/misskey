@@ -89,6 +89,7 @@ export function PakkiSubNoteContent({
 	},
 	h('div', {
 		className: cx(noteCtx?.noteClickToOpen && styles.noteClickToOpen),
+		'data-pakki-note-open-id': !mock && noteCtx?.noteClickToOpen ? note.id : undefined,
 		onClick: noteCtx?.noteClickToOpen ? handleNoteClickToOpen : undefined,
 	},
 	note.isHidden && h('span', { style: { opacity: 0.5 } }, `(${pakkiI18n.ts.private})`),

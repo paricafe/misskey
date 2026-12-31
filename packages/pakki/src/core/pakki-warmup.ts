@@ -10,6 +10,7 @@ import {
 	canRunIntentDataPrefetch,
 	isSameIntentPathname,
 	parseIntentPrefetchTarget,
+	stripPathQueryAndHash,
 } from '@@/js/intent-data-prefetch.js';
 import {
 	createApiBusyMonitor,
@@ -28,10 +29,15 @@ import type {
 import type * as Misskey from 'misskey-js';
 import { normalizeAsciiHost } from '../mfm/instance-info.js';
 import { getPendingPakkiForegroundApiCount, subscribePakkiForegroundApiCount } from '../runtime/api.js';
-import { getAccount } from '../runtime/session.js';
+import { getPref } from '../runtime/preferences.js';
+import { getAccount, subscribeSession } from '../runtime/session.js';
 import { extractLazyRoutePreloaders } from '../pages/shared/lazy-route.js';
-import { pakkiApi, pakkiIntentPrefetchStore } from './api-client.js';
-import { subscribePakkiNoteDeleted } from './entity-store.js';
+import { onPakkiApiRuntimeReset, pakkiApi, pakkiIntentPrefetchStore } from './api-client.js';
+import {
+	registerPakkiTimelineCachePurgeHandler,
+	subscribePakkiNoteDeleted,
+	subscribePakkiTimelineCacheInvalidation,
+} from './entity-store.js';
 import { matchPakkiReactRoute } from './route-registry.js';
 
 const EXCLUDED_IDLE_ROUTE_PREFIXES = [
@@ -54,6 +60,39 @@ let unsubscribeApiCount: (() => void) | null = null;
 let unsubscribeNoteDeleted: (() => void) | null = null;
 let bootManaged = false;
 const settledRouteLoaders = new WeakSet<() => Promise<unknown>>();
+const NAV_DATA_PREFETCH_COOLDOWN_MS = 15_000;
+const navIntentCooldownByKey = new Map<string, number>();
+let navIntentListenersBound = false;
+let lastNavIntentAccountId: string | null = null;
+
+function clearNavIntentState(): void {
+	navIntentCooldownByKey.clear();
+	pakkiIntentPrefetchStore.clear();
+}
+
+function ensureNavIntentListeners(): void {
+	if (navIntentListenersBound) return;
+	navIntentListenersBound = true;
+	lastNavIntentAccountId = getAccount()?.id ?? null;
+	subscribePakkiTimelineCacheInvalidation(clearNavIntentState);
+	registerPakkiTimelineCachePurgeHandler(clearNavIntentState);
+	onPakkiApiRuntimeReset(clearNavIntentState);
+	subscribeSession(() => {
+		const nextId = getAccount()?.id ?? null;
+		if (nextId !== lastNavIntentAccountId) {
+			lastNavIntentAccountId = nextId;
+			clearNavIntentState();
+		}
+	});
+}
+
+function buildExploreFeaturedIntentKey(accountId: string | null): string {
+	return `${accountId ?? 'guest'}\0notes/featured\0` + '10';
+}
+
+function buildNotificationsIntentKey(accountId: string, endpoint: 'i/notifications-grouped' | 'i/notifications'): string {
+	return `${accountId}\0${endpoint}\0` + '20';
+}
 
 export function isPakkiRouteLoaderSettled(fn: () => Promise<unknown>): boolean {
 	return settledRouteLoaders.has(fn);
@@ -136,8 +175,76 @@ function buildPakkiIntentDataSpec(fullPath: string): {
 } | null {
 	if (!fullPath) return null;
 	const target = parseIntentPrefetchTarget(fullPath);
-	if (!target) return null;
-	const accountId = getAccount()?.id ?? null;
+	const account = getAccount();
+	const accountId = account?.id ?? null;
+	if (!target) {
+		ensureNavIntentListeners();
+		const qIdx = fullPath.indexOf('?');
+		const hashIdx = fullPath.indexOf('#');
+		const rawQuery = qIdx >= 0
+			? fullPath.slice(qIdx + 1, hashIdx >= 0 && hashIdx > qIdx ? hashIdx : undefined)
+			: '';
+		const query = new URLSearchParams(rawQuery);
+		const cleanPath = stripPathQueryAndHash(fullPath).replace(/\/+$/, '') || '/';
+		if (cleanPath === '/explore') {
+			const tab = query.get('tab');
+			if ((tab == null || tab === 'featured') && !query.has('tag')) {
+				const cacheKey = buildExploreFeaturedIntentKey(accountId);
+				return {
+					taskId: `intent:data:explore:${accountId ?? 'guest'}`,
+					run: async () => {
+						if (isSameIntentPathname(fullPath) || !canRunIntentDataPrefetch()) return;
+						const now = Date.now();
+						const lastTs = navIntentCooldownByKey.get(cacheKey);
+						if (!pakkiIntentPrefetchStore.has(cacheKey) && lastTs != null && now - lastTs < NAV_DATA_PREFETCH_COOLDOWN_MS) {
+							return;
+						}
+						navIntentCooldownByKey.set(cacheKey, now);
+						await pakkiIntentPrefetchStore.prefetch(cacheKey, () => pakkiApi<Misskey.entities.Note[]>(
+							'notes/featured',
+							{ limit: 10 },
+							undefined,
+							undefined,
+							{ silent: true },
+						)).catch(() => {
+							navIntentCooldownByKey.delete(cacheKey);
+						});
+					},
+				};
+			}
+			return null;
+		}
+		if (cleanPath === '/my/notifications' && accountId != null) {
+			const tab = query.get('tab');
+			if ((tab == null || tab === 'all') && !query.has('type') && !query.has('types') && !query.has('includeTypes')) {
+				const endpoint = getPref('useGroupedNotifications') !== false ? 'i/notifications-grouped' : 'i/notifications';
+				const cacheKey = buildNotificationsIntentKey(accountId, endpoint);
+				const cooldownKey = `${cacheKey}:${account?.hasUnreadNotification ? 1 : 0}:${account?.unreadNotificationsCount ?? 0}`;
+				return {
+					taskId: `intent:data:notifications:${accountId}:${endpoint}`,
+					run: async () => {
+						if (isSameIntentPathname(fullPath) || !canRunIntentDataPrefetch()) return;
+						const now = Date.now();
+						const lastTs = navIntentCooldownByKey.get(cooldownKey);
+						if (!pakkiIntentPrefetchStore.has(cacheKey) && lastTs != null && now - lastTs < NAV_DATA_PREFETCH_COOLDOWN_MS) {
+							return;
+						}
+						navIntentCooldownByKey.set(cooldownKey, now);
+						await pakkiIntentPrefetchStore.prefetch(cacheKey, () => pakkiApi<Misskey.entities.Notification[]>(
+							endpoint,
+							{ excludeDirectMessages: true, markAsRead: false, limit: 20 },
+							undefined,
+							undefined,
+							{ silent: true },
+						)).catch(() => {
+							navIntentCooldownByKey.delete(cooldownKey);
+						});
+					},
+				};
+			}
+		}
+		return null;
+	}
 
 	if (target.kind === 'note') {
 		const cacheKey = buildNoteIntentCacheKey(accountId, target.noteId, target.forceClips);
@@ -222,6 +329,96 @@ export function fetchPakkiUserDetailWithIntent(
 	);
 }
 
+export function consumePakkiPrimaryNavIntent<T>(
+	endpoint: string,
+	params: Record<string, unknown>,
+	signal?: AbortSignal,
+): Promise<T[]> | null {
+	ensureNavIntentListeners();
+	const accountId = getAccount()?.id ?? null;
+	let key: string | null = null;
+	if (endpoint === 'notes/featured') {
+		const onlyLimit10 = params.limit === 10
+			&& Object.keys(params).every((k) => k === 'limit' || params[k] === undefined);
+		if (onlyLimit10) {
+			key = buildExploreFeaturedIntentKey(accountId);
+		}
+	} else if (
+		(endpoint === 'i/notifications-grouped' || endpoint === 'i/notifications')
+		&& accountId != null
+	) {
+		const isDefaultParams = params.limit === 20
+			&& params.excludeDirectMessages === true
+			&& params.markAsRead === false
+			&& Object.keys(params).every((k) => k === 'limit' || k === 'excludeDirectMessages' || k === 'markAsRead' || params[k] === undefined);
+		if (isDefaultParams) {
+			key = buildNotificationsIntentKey(accountId, endpoint);
+		}
+	}
+	if (!key || !pakkiIntentPrefetchStore.has(key)) return null;
+	const shared = pakkiIntentPrefetchStore.consumeOrFetch<T[]>(
+		key,
+		() => pakkiApi<T[]>(endpoint, params, signal),
+	);
+	if (!signal) return shared;
+	if (signal.aborted) {
+		return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+	}
+	return new Promise<T[]>((resolve, reject) => {
+		const onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+		signal.addEventListener('abort', onAbort, { once: true });
+		shared.then(
+			(val) => {
+				signal.removeEventListener('abort', onAbort);
+				resolve(val);
+			},
+			(err) => {
+				signal.removeEventListener('abort', onAbort);
+				reject(err);
+			},
+		);
+	});
+}
+
+export function prefetchPakkiRouteChunks(fullPath: string): void {
+	if (!fullPath || !fullPath.startsWith('/') || !canRunIntentDataPrefetch()) return;
+	const resolved = resolvePakkiRouteLoaders(fullPath);
+	if (!resolved) return;
+	const scheduler = getScheduler();
+	resolved.loaders.forEach((loader, idx) => {
+		void scheduler.prefetchOnPress(`route:${resolved.id}:${idx}`, {
+			group: 'intent:nav',
+			mode: 'once',
+			resource: 'network',
+			run: () => runTrackedRouteLoader(loader),
+		});
+	});
+}
+
+export function prefetchPakkiRouteChunksOnHover(fullPath: string): void {
+	if (!fullPath || !fullPath.startsWith('/') || !canRunIntentDataPrefetch()) return;
+	const resolved = resolvePakkiRouteLoaders(fullPath);
+	if (!resolved) return;
+	const scheduler = getScheduler();
+	resolved.loaders.forEach((loader, idx) => {
+		scheduler.prefetchOnHover(`route:${resolved.id}:${idx}`, {
+			group: 'intent:nav',
+			mode: 'once',
+			resource: 'network',
+			run: () => runTrackedRouteLoader(loader),
+		}, 80);
+	});
+}
+
+export function cancelPakkiRouteChunksOnHover(fullPath: string): void {
+	if (!fullPath || !fullPath.startsWith('/') || !activeScheduler) return;
+	const resolved = resolvePakkiRouteLoaders(fullPath);
+	if (!resolved) return;
+	resolved.loaders.forEach((_loader, idx) => {
+		activeScheduler?.cancelHover(`route:${resolved.id}:${idx}`);
+	});
+}
+
 export function prefetchPakkiRoute(fullPath: string): void {
 	if (!fullPath || !fullPath.startsWith('/')) return;
 	if (canRunIntentDataPrefetch()) {
@@ -277,8 +474,10 @@ export function prefetchPakkiRouteOnHover(fullPath: string): void {
 export function cancelPakkiRouteOnHover(fullPath: string): void {
 	if (!fullPath || !fullPath.startsWith('/')) return;
 	const dataSpec = buildPakkiIntentDataSpec(fullPath);
-	if (!dataSpec) return;
-	activeScheduler?.cancelHover(dataSpec.taskId);
+	if (dataSpec) {
+		activeScheduler?.cancelHover(dataSpec.taskId);
+	}
+	cancelPakkiRouteChunksOnHover(fullPath);
 }
 
 export function enqueuePakkiRouteWarmup(fullPath: string, priority: 0 | 1 | 2 = 1): void {
@@ -388,6 +587,7 @@ export function isPakkiBootManaged(): boolean {
 
 export function disposePakkiWarmup(): void {
 	bootManaged = false;
+	navIntentCooldownByKey.clear();
 	unsubscribeNoteDeleted?.();
 	unsubscribeNoteDeleted = null;
 	unsubscribeApiCount?.();

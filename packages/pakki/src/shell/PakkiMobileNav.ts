@@ -8,7 +8,12 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import { isPakkiTouchClick, supportsPakkiSwitchHaptics } from '../core/pakki-haptics.js';
 import { easeOutCubic, lerp, shouldAnimatePakki } from '../core/pakki-motion.js';
-import { prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
+import {
+	cancelPakkiRouteOnHover,
+	prefetchPakkiRoute,
+	prefetchPakkiRouteChunks,
+	prefetchPakkiRouteOnHover,
+} from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { usePakkiPref } from '../core/settings-context.js';
 import { isHorizontalFlick } from '../ui/shared-gesture-state.js';
@@ -254,7 +259,11 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		const pressedIndex = clampSlot(Math.floor((ev.clientX - trackLeft) / slotWidth), maxSlot);
 		const pressedTab = tabs[pressedIndex];
 		if (pressedTab) {
-			prefetchPakkiRoute(pressedTab.route);
+			if (!ev.pointerType || ev.pointerType === 'mouse') {
+				prefetchPakkiRoute(pressedTab.route);
+			} else {
+				prefetchPakkiRouteChunks(pressedTab.route);
+			}
 		}
 		const startSlot = activeIndex >= 0 ? activeIndex : pressedIndex;
 		const indRect = activeIndex >= 0 ? indicatorRef.current?.getBoundingClientRect() : null;
@@ -474,7 +483,10 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 					key: tab.id,
 					className,
 					'data-pakki-nav-pending': pending ? 'true' : undefined,
-					onPointerEnter: () => prefetchPakkiRouteOnHover(tab.route),
+					onPointerEnter: (ev) => {
+						if (!ev.pointerType || ev.pointerType === 'mouse') prefetchPakkiRouteOnHover(tab.route);
+					},
+					onPointerLeave: () => cancelPakkiRouteOnHover(tab.route),
 					onClick: (ev) => {
 						if (ev.target instanceof HTMLInputElement || (!current && isPakkiTouchClick(ev.nativeEvent))) return;
 						ev.preventDefault();
@@ -506,7 +518,10 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				'aria-label': tab.label,
 				'aria-current': current ? 'page' : undefined,
 				'data-pakki-nav-pending': pending ? 'true' : undefined,
-				onPointerEnter: () => prefetchPakkiRouteOnHover(tab.route),
+				onPointerEnter: (ev) => {
+					if (!ev.pointerType || ev.pointerType === 'mouse') prefetchPakkiRouteOnHover(tab.route);
+				},
+				onPointerLeave: () => cancelPakkiRouteOnHover(tab.route),
 				onClick: (ev) => {
 					if (haptics && !current && isPakkiTouchClick(ev.nativeEvent)) actions.triggerHaptic?.('confirm');
 					activateTab(tab);

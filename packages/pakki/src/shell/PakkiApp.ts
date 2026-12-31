@@ -6,7 +6,13 @@
 import { Suspense, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PakkiHostProvider, PakkiShownRouteProvider } from '../core/host-context.js';
 import { PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen, pakkiPanDistance } from '../core/pakki-motion.js';
-import { cancelPakkiRouteOnHover, isPakkiRouteLoaderSettled, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
+import {
+	cancelPakkiRouteOnHover,
+	isPakkiRouteLoaderSettled,
+	prefetchPakkiRoute,
+	prefetchPakkiRouteChunks,
+	prefetchPakkiRouteOnHover,
+} from '../core/pakki-warmup.js';
 import { isPakkiRouteReadySync } from '../pages/shared/lazy-route.js';
 import {
 	getPakkiReactRoutesVersion,
@@ -86,6 +92,31 @@ function guardTextSelection() {
 	};
 }
 
+const NOTE_CARD_PREFETCH_EXCLUSION_SELECTOR = 'a, button, [role="button"], [role="option"], [role="radio"], [role="checkbox"], [role="switch"], input, textarea, select, summary, details, label, img, video, audio, figure, li, ul, [data-no-note-prefetch], [data-pakki-lightbox-source], [contenteditable="true"]';
+
+type HoveredPrefetchTarget = {
+	el: HTMLElement;
+	path: string;
+	kind: 'link' | 'note';
+};
+
+function resolveHoverPrefetchTarget(targetEl: Element | null): HoveredPrefetchTarget | null {
+	if (!targetEl) return null;
+	const link = targetEl.closest<HTMLAnchorElement>('a[href^="/"]');
+	if (link && !link.target) {
+		const href = link.getAttribute('href');
+		if (href) return { el: link, path: href, kind: 'link' };
+	}
+	if (!targetEl.closest(NOTE_CARD_PREFETCH_EXCLUSION_SELECTOR)) {
+		const noteCard = targetEl.closest<HTMLElement>('[data-pakki-note-open-id]');
+		const noteOpenId = noteCard?.dataset.pakkiNoteOpenId;
+		if (noteCard && noteOpenId) {
+			return { el: noteCard, path: `/notes/${noteOpenId}`, kind: 'note' };
+		}
+	}
+	return null;
+}
+
 function findTouchById(touches: TouchList, id: number): Touch | null {
 	for (let i = 0; i < touches.length; i++) {
 		const touch = touches[i];
@@ -144,55 +175,65 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 	const dismissShieldRef = useRef<HTMLDivElement | null>(null);
 	const prevPathRef = useRef(snapshot.fullPath);
 	const lastScrollContainerRef = useRef<HTMLElement | null>(null);
-	const hoveredPrefetchLinkRef = useRef<HTMLAnchorElement | null>(null);
+	const hoveredPrefetchTargetRef = useRef<HoveredPrefetchTarget | null>(null);
 
 	const handlePrefetchPointerOver = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
 		if (ev.pointerType && ev.pointerType !== 'mouse') return;
-		const targetEl = resolveEventTargetElement(ev.target);
-		const link = targetEl?.closest<HTMLAnchorElement>('a[href^="/"]') ?? null;
-		if (!link || link.target) return;
-		if (hoveredPrefetchLinkRef.current === link) return;
-		const prevHref = hoveredPrefetchLinkRef.current?.getAttribute('href');
-		if (prevHref) cancelPakkiRouteOnHover(prevHref);
-		hoveredPrefetchLinkRef.current = link;
-		const href = link.getAttribute('href');
-		if (href) prefetchPakkiRouteOnHover(href);
+		const next = resolveHoverPrefetchTarget(resolveEventTargetElement(ev.target));
+		const prev = hoveredPrefetchTargetRef.current;
+		if (prev && (!next || prev.el !== next.el || prev.path !== next.path)) {
+			cancelPakkiRouteOnHover(prev.path);
+			hoveredPrefetchTargetRef.current = null;
+		}
+		if (next && !hoveredPrefetchTargetRef.current) {
+			hoveredPrefetchTargetRef.current = next;
+			prefetchPakkiRouteOnHover(next.path);
+		}
 	}, []);
 
 	const handlePrefetchPointerOut = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
-		const currentLink = hoveredPrefetchLinkRef.current;
-		if (!currentLink) return;
+		const current = hoveredPrefetchTargetRef.current;
+		if (!current) return;
 		const related = ev.relatedTarget;
-		if (related instanceof Node && currentLink.contains(related)) return;
-		const href = currentLink.getAttribute('href');
-		hoveredPrefetchLinkRef.current = null;
-		if (href) cancelPakkiRouteOnHover(href);
+		if (related instanceof Element) {
+			const nextOnRelated = resolveHoverPrefetchTarget(related);
+			if (nextOnRelated && nextOnRelated.el === current.el && nextOnRelated.path === current.path) {
+				return;
+			}
+		}
+		hoveredPrefetchTargetRef.current = null;
+		cancelPakkiRouteOnHover(current.path);
 	}, []);
 
 	useEffect(() => () => {
-		const prevHref = hoveredPrefetchLinkRef.current?.getAttribute('href');
-		hoveredPrefetchLinkRef.current = null;
-		if (prevHref) cancelPakkiRouteOnHover(prevHref);
+		const prev = hoveredPrefetchTargetRef.current;
+		hoveredPrefetchTargetRef.current = null;
+		if (prev) cancelPakkiRouteOnHover(prev.path);
 	}, []);
 
 	const handlePrefetchPointerDownCapture = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
-		if (ev.pointerType && ev.pointerType !== 'mouse') return;
-		if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+		if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+		const isMouse = !ev.pointerType || ev.pointerType === 'mouse';
+		if (isMouse && ev.button !== 0) return;
 		const targetEl = resolveEventTargetElement(ev.target);
 		if (!targetEl) return;
 		const link = targetEl.closest<HTMLAnchorElement>('a[href^="/"]');
 		if (link && !link.target) {
 			const href = link.getAttribute('href');
-			if (href) prefetchPakkiRoute(href);
+			if (href) {
+				if (isMouse) prefetchPakkiRoute(href);
+				else prefetchPakkiRouteChunks(href);
+			}
 			return;
 		}
 		const noteCard = targetEl.closest<HTMLElement>('[data-pakki-note-open-id]');
-		if (
-			noteCard
-			&& !targetEl.closest('a, button, [role="button"], [role="option"], [role="radio"], [role="checkbox"], [role="switch"], input, textarea, select, summary, details, label, img, video, audio, figure, li, ul, [data-no-note-prefetch], [data-pakki-lightbox-source], [contenteditable="true"]')
-		) {
+		if (noteCard && !targetEl.closest(NOTE_CARD_PREFETCH_EXCLUSION_SELECTOR)) {
 			const noteOpenId = noteCard.dataset.pakkiNoteOpenId;
-			if (noteOpenId) prefetchPakkiRoute(`/notes/${noteOpenId}`);
+			if (noteOpenId) {
+				const notePath = `/notes/${noteOpenId}`;
+				if (isMouse) prefetchPakkiRoute(notePath);
+				else prefetchPakkiRouteChunks(notePath);
+			}
 		}
 	}, []);
 

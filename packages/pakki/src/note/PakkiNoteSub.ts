@@ -260,6 +260,7 @@ export function PakkiNoteSub({
 						className: styles.subText,
 						note,
 						hideReplyIcon,
+						mock,
 					}),
 				)),
 			),

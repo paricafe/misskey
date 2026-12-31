@@ -53,6 +53,7 @@ import { getPakkiSavedScrollAnchorId } from '../../runtime/router.js';
 import {
 	cancelPakkiWarmup,
 	cancelPakkiWarmupGroup,
+	consumePakkiPrimaryNavIntent,
 	enqueuePakkiChunkedCpu,
 	enqueuePakkiWarmup,
 } from '../../core/pakki-warmup.js';
@@ -975,6 +976,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		signal: AbortSignal,
 		catchUp = false,
 		requestOptions?: PakkiPaginatorRequestOptions,
+		allowIntentConsume = false,
 	): Promise<T[] | null> => {
 		const cfg = configRef.current;
 		const fetcher = cfg.fetcher ?? ((ep: string, p: Record<string, unknown>, sig?: AbortSignal, opts?: PakkiPaginatorRequestOptions) => pakkiApi<T[]>(ep, p, sig, undefined, opts));
@@ -982,9 +984,14 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		lastFetchErrorCodeRef.current = null;
 		lastFetchAbortedRef.current = false;
 		try {
-			const res = requestOptions !== undefined
-				? await fetcher(cfg.endpoint, params, signal, requestOptions)
-				: await fetcher(cfg.endpoint, params, signal);
+			const intentPromise = allowIntentConsume && !cfg.fetcher && !catchUp
+				? consumePakkiPrimaryNavIntent<T>(cfg.endpoint, params, signal)
+				: null;
+			const res = intentPromise != null
+				? await intentPromise
+				: requestOptions !== undefined
+					? await fetcher(cfg.endpoint, params, signal, requestOptions)
+					: await fetcher(cfg.endpoint, params, signal);
 			if (Array.isArray(res)) return res;
 			if (catchUp) console.warn('[pakki] Invalid timeline catch-up response', cfg.endpoint);
 			return null;
@@ -1103,7 +1110,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			...directionParams,
 		};
 
-		const apiRes = await runFetch(requestParams, signal, false, requestOptions);
+		const apiRes = await runFetch(requestParams, signal, false, requestOptions, kind === 'init');
 		if (apiRes == null) return null;
 		const ordered = (initialId != null || date != null) && direction === 'newer'
 			? [...apiRes].reverse()

@@ -4,7 +4,12 @@
  */
 
 import { memo, useCallback } from 'react';
-import { prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
+import {
+	cancelPakkiRouteOnHover,
+	prefetchPakkiRoute,
+	prefetchPakkiRouteChunks,
+	prefetchPakkiRouteOnHover,
+} from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
@@ -153,10 +158,23 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			'aria-label': item.label,
 			'aria-current': active ? 'page' : undefined,
 			title: compact ? item.label : undefined,
-			onPointerEnter: item.to ? () => prefetchPakkiRouteOnHover(item.to!) : undefined,
+			onPointerEnter: item.to
+				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					if (!ev.pointerType || ev.pointerType === 'mouse') {
+						prefetchPakkiRouteOnHover(item.to!);
+					}
+				}
+				: undefined,
+			onPointerLeave: item.to ? () => cancelPakkiRouteOnHover(item.to!) : undefined,
 			onPointerDown: (canReorder || item.to)
 				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
-					if (item.to) prefetchPakkiRoute(item.to);
+					if (item.to && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+						if (!ev.pointerType || ev.pointerType === 'mouse') {
+							if (ev.button === 0) prefetchPakkiRoute(item.to);
+						} else {
+							prefetchPakkiRouteChunks(item.to);
+						}
+					}
 					if (canReorder) navDrag.startPress('primary', item, ev);
 				}
 				: undefined,

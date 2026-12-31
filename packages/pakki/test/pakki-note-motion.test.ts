@@ -14,6 +14,8 @@ import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNote, PakkiNoteProvider, PakkiThreadCard } from '../src/note/index.js';
 import { PakkiNotePage } from '../src/pages/note/PakkiNotePage.js';
+import { capturePakkiNote, getPakkiDiscussionPreview } from '../src/ui/pakki-note-motion.js';
+import { PakkiSubNoteContent } from '../src/note/PakkiSubNoteContent.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { PakkiApiRuntime } from '../src/core/api-client.js';
 import type { PakkiThreadNode } from '../src/timeline/timeline-thread.js';
@@ -58,7 +60,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function setup(cached = true, post = note, conversation: entities.Note[] = [], tree?: PakkiThreadNode) {
+function setup(cached = true, post = note, conversation: entities.Note[] = [], tree?: PakkiThreadNode, beforeRoute?: () => void) {
 	const response = Promise.withResolvers<entities.Note>();
 	setPakkiApiRuntime({
 		request: vi.fn(async (endpoint: string) => {
@@ -104,6 +106,7 @@ function setup(cached = true, post = note, conversation: entities.Note[] = [], t
 		if (path !== '/notes/main') return;
 		window.history.replaceState({ pakkiKey: 'detail' }, '');
 		shell.scrollTop = 0;
+		beforeRoute?.();
 		render(h(PakkiShownRouteProvider, {
 			value: { fullPath: '/notes/main', isTimelineRoute: false },
 		}, h(PakkiNotePage, { noteId: note.id })));
@@ -301,10 +304,11 @@ describe('timeline note handoff', () => {
 	it('does not animate a delayed response or change where the user scrolled', async () => {
 		let time = 0;
 		vi.spyOn(window.performance, 'now').mockImplementation(() => time);
-		const { open, moves, response } = setup(false);
+		const { open, moves, response } = setup(false, note, [], undefined, () => {
+			time += 1000;
+		});
 		await open();
 		shell.scrollTop = 60;
-		time += 1000;
 		await act(async () => { response.resolve(note); });
 		expect(shell.querySelector('[data-pakki-note-article]')).not.toBeNull();
 		expect(moves).toHaveLength(0);
@@ -488,5 +492,54 @@ describe('timeline note handoff', () => {
 			await Promise.resolve();
 		});
 		expect(shell.scrollTop).toBe(360);
+	});
+
+	it('captures full note entity from PakkiNoteBody for frame-0 ancestor preview and isolates nested quote clicks', async () => {
+		const rootParent = { ...note, id: 'p-root', text: 'Root ancestor', replyId: null };
+		const replyNote = { ...note, id: 'n-child', text: 'Child reply', replyId: rootParent.id, reply: rootParent };
+		const quoted = { ...note, id: 'n-quoted', text: 'Quoted note', replyId: null };
+		const quoting = { ...note, id: 'n-outer', text: 'Outer note', renoteId: null, replyId: null };
+		ingestPakkiNotes([rootParent, replyNote, quoted, quoting]);
+
+		const onNavigate = vi.fn();
+		let outerCaptured = false;
+		act(() => {
+			root.render(
+				h(PakkiMfmProvider, { value: { localHost: 'example.com', localUrl: 'https://example.com' } },
+					h(PakkiNoteProvider, { value: { localHost: 'example.com', noteClickToOpen: true, onNavigate } },
+						h('div', { 'data-virtual-item': 'row-reply' }, h(PakkiNote, { note: replyNote })),
+						h('div', { 'data-virtual-item': 'row-quote' },
+							h('article', {
+								'data-pakki-profile-note': quoting.id,
+								onClickCapture: (ev) => {
+									outerCaptured = true;
+									capturePakkiNote(ev, quoting, true);
+								},
+							},
+							h('div', { 'data-pakki-note-body': '' },
+								h(PakkiSubNoteContent, { note: quoted }),
+							),
+							),
+						),
+					),
+				),
+			);
+		});
+
+		const replyBody = shell.querySelector('[data-virtual-item="row-reply"] [data-pakki-note-body]')!;
+		act(() => {
+			replyBody.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		});
+		const preview = getPakkiDiscussionPreview(replyNote.id);
+		expect(preview?.note.id).toBe(replyNote.id);
+		expect(preview?.ancestors.map((x) => x.id)).toEqual([rootParent.id]);
+
+		const nestedQuote = shell.querySelector<HTMLElement>(`[data-virtual-item="row-quote"] [data-pakki-note-open-id="${quoted.id}"]`)!;
+		expect(nestedQuote).not.toBeNull();
+		act(() => {
+			nestedQuote.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		});
+		expect(outerCaptured).toBe(true);
+		expect(getPakkiDiscussionPreview(quoting.id)).toBeUndefined();
 	});
 });

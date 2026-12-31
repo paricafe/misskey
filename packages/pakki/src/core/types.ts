@@ -68,6 +68,7 @@ export type PakkiCommandItem = {
 	icon: string;
 	keywords: string[];
 	group: 'navigation' | 'action' | 'ui';
+	to?: string;
 	run: () => void;
 };
 

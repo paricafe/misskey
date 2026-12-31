@@ -4,13 +4,19 @@
  */
 
 import { memo, useCallback, useEffect, useState } from 'react';
-import { onPakkiBootSettled } from '../core/pakki-warmup.js';
+import {
+	cancelPakkiRouteChunksOnHover,
+	onPakkiBootSettled,
+	prefetchPakkiRouteChunks,
+	prefetchPakkiRouteChunksOnHover,
+} from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { resolveSearchTarget } from './layout-rules.js';
 import shellStyles from './pakki-shell.module.scss';
 import componentStyles from './pakki-components.module.scss';
 import styles from './pakki-discovery.module.scss';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot, PakkiTrendItem } from '../core/types.js';
 
 type PakkiRightRailProps = {
@@ -114,20 +120,41 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 				type: 'button',
 				className: componentStyles.iconBtn,
 				'aria-label': i18n.ts.explore,
+				onPointerEnter: (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					if (!ev.pointerType || ev.pointerType === 'mouse') prefetchPakkiRouteChunksOnHover('/explore');
+				},
+				onPointerLeave: () => cancelPakkiRouteChunksOnHover('/explore'),
+				onPointerDown: (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+					if ((!ev.pointerType || ev.pointerType === 'mouse') && ev.button !== 0) return;
+					prefetchPakkiRouteChunks('/explore');
+				},
 				onClick: () => actions.navigate('/explore'),
 			}, h('i', { className: 'ti ti-arrow-up-right' })),
 		),
-		trends.map((item) => h('button', {
-			key: item.tag,
-			type: 'button',
-			className: styles.trendRow,
-			onClick: () => actions.navigate(`/tags/${encodeURIComponent(item.tag)}`),
-		},
-		h('div', { className: styles.trendMeta },
-			h('span', { className: styles.trendTag }, `#${item.tag}`),
-			h('span', { className: styles.trendCount }, i18n.tsx.nUsersMentioned({ n: item.usersCount })),
-		),
-		)),
+		trends.map((item) => {
+			const tagPath = `/tags/${encodeURIComponent(item.tag)}`;
+			return h('button', {
+				key: item.tag,
+				type: 'button',
+				className: styles.trendRow,
+				onPointerEnter: (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					if (!ev.pointerType || ev.pointerType === 'mouse') prefetchPakkiRouteChunksOnHover(tagPath);
+				},
+				onPointerLeave: () => cancelPakkiRouteChunksOnHover(tagPath),
+				onPointerDown: (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+					if ((!ev.pointerType || ev.pointerType === 'mouse') && ev.button !== 0) return;
+					prefetchPakkiRouteChunks(tagPath);
+				},
+				onClick: () => actions.navigate(tagPath),
+			},
+			h('div', { className: styles.trendMeta },
+				h('span', { className: styles.trendTag }, `#${item.tag}`),
+				h('span', { className: styles.trendCount }, i18n.tsx.nUsersMentioned({ n: item.usersCount })),
+			),
+			);
+		}),
 		),
 
 		h('div', { className: styles.utilityFooter },

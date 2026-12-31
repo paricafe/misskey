@@ -30,6 +30,7 @@ type Origin = {
 	from: Geometry | null;
 	focusLink: 'time' | 'discussion' | null;
 	discussion?: string[];
+	completeDiscussion?: boolean;
 };
 let pending: { origin: Origin; preview?: DiscussionPreview } | null = null;
 let timelineDetail: { history: string; origin: Origin } | null = null;
@@ -72,18 +73,24 @@ function measure(article: HTMLElement, discussion?: string[]): Geometry | null {
 
 export function capturePakkiNote(ev: ReactMouseEvent<HTMLElement>, source: string | entities.Note, openByClick: boolean) {
 	if (ev.button !== 0 || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
-	const subNote = typeof source === 'string' ? null : source;
+	const noteObj = typeof source === 'string' ? null : source;
 	const noteId = typeof source === 'string' ? source : source.id;
 	const article = ev.currentTarget;
+	const isSubNote = article.localName !== 'article';
 	const target = ev.target;
-	if (!(target instanceof Element) || target.closest(subNote ? '[data-pakki-profile-note]' : 'article') !== article) return;
+	if (!(target instanceof Element) || target.closest(isSubNote ? '[data-pakki-profile-note]' : 'article') !== article) return;
 	const link = target.closest('a');
 	if (link) {
 		if (!link.closest('header') || link.getAttribute('href') !== `/notes/${noteId}`) return;
-	} else if (!openByClick || !target.closest(subNote ? '[data-pakki-thread-body]' : '[data-pakki-note-body]')
-		|| target.closest('button, [role="button"], input, textarea, summary, label') || window.getSelection()?.toString()) return;
+	} else {
+		const openOwner = target.closest<HTMLElement>('[data-pakki-note-open-id]');
+		if (openOwner?.dataset.pakkiNoteOpenId && openOwner.dataset.pakkiNoteOpenId !== noteId) return;
+		if (!openByClick || !target.closest(isSubNote ? '[data-pakki-thread-body]' : '[data-pakki-note-body]')
+			|| target.closest('button, [role="button"], input, textarea, summary, label') || window.getSelection()?.toString()) return;
+	}
 	const keyboard = link != null && ev.detail === 0;
-	rememberNote(article, noteId, keyboard ? 'time' : null, subNote ? discussionPreview(subNote) : undefined);
+	const preview = noteObj ? discussionPreview(noteObj) : undefined;
+	rememberNote(article, noteId, keyboard ? 'time' : null, preview);
 }
 
 export function capturePakkiThreadDiscussion(source: HTMLAnchorElement, note: entities.Note, keyboard: boolean) {
@@ -119,7 +126,12 @@ function rememberNote(article: HTMLElement, noteId: string, focusLink: Origin['f
 	const scopeId = row?.getAttribute(attribute);
 	if (!scopeId || !rawId) return;
 	const pane = row?.closest<HTMLElement>('[data-pakki-timeline-pane]')?.dataset.pakkiTimelinePane;
-	const discussion = preview?.ancestors.slice(-2).map(item => item.id);
+	const discussion = preview && preview.ancestors.length > 0
+		? preview.ancestors.slice(-2).map(item => item.id)
+		: undefined;
+	const completeDiscussion = preview != null
+		? (preview.ancestors.length > 0 ? preview.ancestors[0]!.replyId == null : preview.note.replyId == null)
+		: undefined;
 	const from = typeof article.animate === 'function' && shouldAnimatePakki() ? measure(article, discussion) : null;
 	if (!pane && !from && !preview) return;
 	const origin = {
@@ -134,6 +146,7 @@ function rememberNote(article: HTMLElement, noteId: string, focusLink: Origin['f
 		from,
 		focusLink,
 		discussion,
+		completeDiscussion,
 	};
 	pending = { origin, preview };
 	window.requestAnimationFrame(() => { if (pending?.origin === origin) pending = null; });
@@ -326,7 +339,7 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 	}, [conversationReady, discussion, origin, shouldAnchor]);
 	// A conversation fetch can still insert older ancestors above a nested reply.
 	const nestedRef = useRef(false);
-	nestedRef.current = Boolean(note?.reply?.replyId && !origin?.discussion);
+	nestedRef.current = Boolean(note?.reply?.replyId && !origin?.completeDiscussion);
 	useLayoutEffect(() => {
 		if (origin && pending?.origin === origin) {
 			pending = null;

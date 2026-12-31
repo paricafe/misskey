@@ -5,7 +5,13 @@
 
 import { acquirePakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { memo, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { enqueuePakkiRouteWarmup, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
+import {
+	cancelPakkiRouteOnHover,
+	enqueuePakkiRouteWarmup,
+	prefetchPakkiRoute,
+	prefetchPakkiRouteChunks,
+	prefetchPakkiRouteOnHover,
+} from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
 import { cx, Fragment, h } from './h.js';
@@ -178,10 +184,23 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					transitionDelay: `${shiftDelayMs}ms`,
 				}
 				: undefined,
-			onPointerEnter: item.to ? () => prefetchPakkiRouteOnHover(item.to!) : undefined,
+			onPointerEnter: item.to
+				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					if (!ev.pointerType || ev.pointerType === 'mouse') {
+						prefetchPakkiRouteOnHover(item.to!);
+					}
+				}
+				: undefined,
+			onPointerLeave: item.to ? () => cancelPakkiRouteOnHover(item.to!) : undefined,
 			onPointerDown: (canEditDrawer || item.to)
 				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
-					if (item.to) prefetchPakkiRoute(item.to);
+					if (item.to && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+						if (!ev.pointerType || ev.pointerType === 'mouse') {
+							if (ev.button === 0) prefetchPakkiRoute(item.to);
+						} else {
+							prefetchPakkiRouteChunks(item.to);
+						}
+					}
 					if (canEditDrawer) navDrag.startPress(listSource, item, ev);
 				}
 				: undefined,
