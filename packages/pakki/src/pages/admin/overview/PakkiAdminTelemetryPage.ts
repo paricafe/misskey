@@ -536,6 +536,11 @@ export function PakkiAdminTelemetryPage() {
 				preloadRecoveryCount: number;
 				swShellHitCount: number;
 				swShellSkewEvictCount: number;
+				swBootPrefetchHitCount?: number;
+				swBootPrefetchMissCount?: number;
+				swBootPrefetchFailCount?: number;
+				swBootPrefetchTotalCount?: number;
+				swBootPrefetchHitRatePct?: number | null;
 				tlSnapshotHitCount: number;
 				tlSnapshotErrCount: number;
 			};
@@ -601,7 +606,7 @@ export function PakkiAdminTelemetryPage() {
 			perf.bootAndCache && h('div', { className: styles.section },
 				h('div', { className: styles.sectionTitle }, 'P0 Boot & Cache Health'),
 				h('div', { className: styles.metricMeta },
-					`SW Shell Hits: ${perf.bootAndCache.swShellHitCount} · SW Skew Evicts: ${perf.bootAndCache.swShellSkewEvictCount} · TL Snapshot Hits: ${perf.bootAndCache.tlSnapshotHitCount} · TL Snapshot Errors: ${perf.bootAndCache.tlSnapshotErrCount} · Boot Gate Timeouts: ${perf.bootAndCache.bootGateTimeoutCount} · Preload Recovery: ${perf.bootAndCache.preloadRecoveryCount} · Boot Hangs (>15s): ${perf.bootAndCache.bootHangCount}`,
+					`SW Shell Hits: ${perf.bootAndCache.swShellHitCount} · SW Skew Evicts: ${perf.bootAndCache.swShellSkewEvictCount} · SW Boot Prefetch: ${perf.bootAndCache.swBootPrefetchHitCount ?? 0} / ${perf.bootAndCache.swBootPrefetchMissCount ?? 0} / ${perf.bootAndCache.swBootPrefetchFailCount ?? 0} (${fmtRate(perf.bootAndCache.swBootPrefetchHitRatePct)}, n=${perf.bootAndCache.swBootPrefetchTotalCount ?? 0}) · TL Snapshot Hits: ${perf.bootAndCache.tlSnapshotHitCount} · TL Snapshot Errors: ${perf.bootAndCache.tlSnapshotErrCount} · Boot Gate Timeouts: ${perf.bootAndCache.bootGateTimeoutCount} · Preload Recovery: ${perf.bootAndCache.preloadRecoveryCount} · Boot Hangs (>15s): ${perf.bootAndCache.bootHangCount}`,
 				),
 			),
 		);

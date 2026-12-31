@@ -14,6 +14,8 @@ import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client
 import { clearPakkiEntityStore } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { host as configHost } from '@@/js/config.js';
+import { disposeExperienceTelemetry, initExperienceTelemetry } from '@@/js/telemetry/index.js';
+import type { TelemetryIngestPayload } from '@@/js/telemetry/buffer.js';
 import {
 	TIMELINE_SNAPSHOT_DB_NAME,
 	closeTimelineSnapshotDbForTest,
@@ -998,6 +1000,92 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 			expect(el.textContent).not.toContain('Recovered fresh home note');
 			expect(el.textContent).not.toContain('Loaded home note');
 		} finally {
+			clearPakkiBootTimelinePrefetch();
+		}
+	});
+
+	it('emits sw_boot_prefetch_hit, miss, and fail counters for consumed Pakki boot prefetches only', async () => {
+		const beacons: Blob[] = [];
+		const sendBeaconSpy = vi.spyOn(navigator, 'sendBeacon').mockImplementation((_url, data) => {
+			if (data instanceof Blob) beacons.push(data);
+			return true;
+		});
+		try {
+			disposeExperienceTelemetry();
+			initExperienceTelemetry({ ui: 'pakki', apiUrl: '/api', version: '2026.12.1-pari.8', sampleRate: 1 });
+			const runConsumeCase = async (
+				claimPrefetch: Parameters<typeof startPakkiBootTimelinePrefetch>[0]['claimPrefetch'],
+				timelineSrc: 'home' | 'local' = 'home',
+			) => {
+				setPakkiApiRuntime({
+					request: vi.fn(async () => [makeNote('api-note', 'API note')]) as never,
+					requestGet: vi.fn(async () => [] as never),
+					connectChannel: () => makeDummyConnection(),
+					subscribeNote: () => () => {},
+				});
+				armPakkiBootGate(3000);
+				startPakkiBootTimelinePrefetch({
+					fullPath: '/',
+					accountId: 'me',
+					signedIn: true,
+					ltlAvailable: true,
+					gtlAvailable: true,
+					timelineSrc: 'home',
+					rawFilter: { withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+					claimPrefetch,
+				});
+				const { bridge } = createMockBridge(timelineSrc);
+				const el = window.document.createElement('div');
+				window.document.body.appendChild(el);
+				const root = createRoot(el);
+				await act(async () => {
+					root.render(
+						createElement(PakkiHostProvider, { bridge },
+							createElement(PakkiMfmProvider, { value: {} },
+								createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+									createElement(PakkiTimelinePage),
+								),
+							),
+						),
+					);
+				});
+				await act(async () => {
+					for (let i = 0; i < 8; i++) await Promise.resolve();
+				});
+				act(() => root.unmount());
+				el.remove();
+				disposePakkiWarmup();
+				clearPakkiEntityStore();
+				clearPakkiBootTimelinePrefetch();
+			};
+
+			await runConsumeCase(async () => ({ status: 'hit', items: [makeNote('sw-hit', 'SW hit')] }));
+			await runConsumeCase(async () => ({ status: 'miss' }));
+			await runConsumeCase(async () => ({ status: 'attempt-failed', reason: 'timeout' }));
+			await runConsumeCase(async () => ({ status: 'hit', items: [makeNote('sw-mismatch', 'Mismatch')] }), 'local');
+
+			armPakkiBootGate(3000);
+			startPakkiBootTimelinePrefetch({
+				fullPath: '/',
+				accountId: 'me',
+				signedIn: true,
+				ltlAvailable: true,
+				gtlAvailable: true,
+				timelineSrc: 'home',
+				rawFilter: { withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+				claimPrefetch: async () => ({ status: 'hit', items: [makeNote('sw-unused', 'Unused')] }),
+			});
+			clearPakkiBootTimelinePrefetch();
+
+			disposeExperienceTelemetry({ flush: true });
+			const packets = await Promise.all(beacons.map(async (b) => JSON.parse(await b.text()) as TelemetryIngestPayload));
+			const counterMap = Object.fromEntries(packets.flatMap((p) => p.counters).map((c) => [c.name, c.value]));
+			expect(counterMap.sw_boot_prefetch_hit).toBe(1);
+			expect(counterMap.sw_boot_prefetch_miss).toBe(2);
+			expect(counterMap.sw_boot_prefetch_fail).toBe(1);
+		} finally {
+			disposeExperienceTelemetry();
+			sendBeaconSpy.mockRestore();
 			clearPakkiBootTimelinePrefetch();
 		}
 	});

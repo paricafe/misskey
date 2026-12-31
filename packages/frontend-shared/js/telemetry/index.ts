@@ -565,6 +565,17 @@ export function recordChunkTelemetry(params: {
 	}
 }
 
+export type SwBootPrefetchOutcome = 'hit' | 'miss' | 'fail';
+
+export function recordSwBootPrefetchOutcome(outcome: SwBootPrefetchOutcome): void {
+	const metric: CounterMetricName = outcome === 'hit'
+		? 'sw_boot_prefetch_hit'
+		: outcome === 'fail'
+			? 'sw_boot_prefetch_fail'
+			: 'sw_boot_prefetch_miss';
+	recordTelemetryCounter(metric, 'global', 1);
+}
+
 export function recordPreloadRecovery(opts?: { persistForReload?: boolean }): void {
 	if (opts?.persistForReload) {
 		try {

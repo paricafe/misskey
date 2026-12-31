@@ -250,7 +250,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div v-if="perfData.bootAndCache" :class="$style.section">
 						<div :class="$style.sectionTitle">P0 Boot &amp; Cache Health</div>
 						<div :class="$style.metricMeta">
-							SW Shell Hits: {{ perfData.bootAndCache.swShellHitCount }} · SW Skew Evicts: {{ perfData.bootAndCache.swShellSkewEvictCount }} · TL Snapshot Hits: {{ perfData.bootAndCache.tlSnapshotHitCount }} · TL Snapshot Errors: {{ perfData.bootAndCache.tlSnapshotErrCount }} · Boot Gate Timeouts: {{ perfData.bootAndCache.bootGateTimeoutCount }} · Preload Recovery: {{ perfData.bootAndCache.preloadRecoveryCount }} · Boot Hangs (&gt;15s): {{ perfData.bootAndCache.bootHangCount }}
+							SW Shell Hits: {{ perfData.bootAndCache.swShellHitCount }} · SW Skew Evicts: {{ perfData.bootAndCache.swShellSkewEvictCount }} · SW Boot Prefetch: {{ perfData.bootAndCache.swBootPrefetchHitCount ?? 0 }} / {{ perfData.bootAndCache.swBootPrefetchMissCount ?? 0 }} / {{ perfData.bootAndCache.swBootPrefetchFailCount ?? 0 }} ({{ fmtRate(perfData.bootAndCache.swBootPrefetchHitRatePct) }}, n={{ perfData.bootAndCache.swBootPrefetchTotalCount ?? 0 }}) · TL Snapshot Hits: {{ perfData.bootAndCache.tlSnapshotHitCount }} · TL Snapshot Errors: {{ perfData.bootAndCache.tlSnapshotErrCount }} · Boot Gate Timeouts: {{ perfData.bootAndCache.bootGateTimeoutCount }} · Preload Recovery: {{ perfData.bootAndCache.preloadRecoveryCount }} · Boot Hangs (&gt;15s): {{ perfData.bootAndCache.bootHangCount }}
 						</div>
 					</div>
 				</template>

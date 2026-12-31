@@ -5,11 +5,17 @@
 
 export const MAX_BOOT_TIMELINE_PREFETCH_AGE_MS = 15_000;
 
+export type SwBootPrefetchTelemetryOutcome = 'hit' | 'miss' | 'fail';
+
 export type BootTimelinePrefetchSlot<TItem> = {
 	key: string;
 	accountId: string | null;
 	startedAt: number;
 	failed: boolean;
+	swOutcome: SwBootPrefetchTelemetryOutcome | null;
+	consumed: boolean;
+	outcomeEmitted: boolean;
+	abortedByConsumer: boolean;
 	controller: AbortController;
 	releaseOnce: () => void;
 	settled: Promise<{ ok: true; items: TItem[] } | { ok: false; error: unknown }>;
@@ -28,8 +34,18 @@ export function buildBootTimelinePrefetchKey(
 	return `${ui}:${accountId ?? ''}:${endpoint}:${JSON.stringify(entries)}`;
 }
 
-export function createBootTimelinePrefetchController<TItem>() {
+export function createBootTimelinePrefetchController<TItem>(controllerOpts?: {
+	onSwPrefetchConsumed?: (outcome: SwBootPrefetchTelemetryOutcome) => void;
+}) {
 	let slot: BootTimelinePrefetchSlot<TItem> | null = null;
+
+	const emitIfReady = (target: BootTimelinePrefetchSlot<TItem>): void => {
+		if (!target.consumed || target.outcomeEmitted || target.abortedByConsumer || target.swOutcome === null) {
+			return;
+		}
+		target.outcomeEmitted = true;
+		controllerOpts?.onSwPrefetchConsumed?.(target.swOutcome);
+	};
 
 	const clear = (): void => {
 		if (!slot) return;
@@ -44,7 +60,7 @@ export function createBootTimelinePrefetchController<TItem>() {
 		accountId: string | null;
 		now?: number;
 		holdBootGate?: () => () => void;
-		run: (signal: AbortSignal) => Promise<TItem[]>;
+		run: (signal: AbortSignal, reportSwOutcome: (outcome: SwBootPrefetchTelemetryOutcome) => void) => Promise<TItem[]>;
 	}): void => {
 		clear();
 		const controller = new AbortController();
@@ -55,21 +71,31 @@ export function createBootTimelinePrefetchController<TItem>() {
 			released = true;
 			rawRelease?.();
 		};
-		let runPromise: Promise<TItem[]>;
-		try {
-			runPromise = Promise.resolve(opts.run(controller.signal));
-		} catch (error) {
-			runPromise = Promise.reject(error);
-		}
 		const nextSlot: BootTimelinePrefetchSlot<TItem> = {
 			key: opts.key,
 			accountId: opts.accountId,
 			startedAt: opts.now ?? Date.now(),
 			failed: false,
+			swOutcome: null,
+			consumed: false,
+			outcomeEmitted: false,
+			abortedByConsumer: false,
 			controller,
 			releaseOnce,
 			settled: null as unknown as BootTimelinePrefetchSlot<TItem>['settled'],
 		};
+		const reportSwOutcome = (outcome: SwBootPrefetchTelemetryOutcome): void => {
+			if (nextSlot.swOutcome === null) {
+				nextSlot.swOutcome = outcome;
+				emitIfReady(nextSlot);
+			}
+		};
+		let runPromise: Promise<TItem[]>;
+		try {
+			runPromise = Promise.resolve(opts.run(controller.signal, reportSwOutcome));
+		} catch (error) {
+			runPromise = Promise.reject(error);
+		}
 		const settled = runPromise
 			.then(
 				(items) => ({ ok: true as const, items }),
@@ -79,6 +105,10 @@ export function createBootTimelinePrefetchController<TItem>() {
 				},
 			)
 			.finally(() => {
+				if (nextSlot.swOutcome === null && !nextSlot.controller.signal.aborted) {
+					nextSlot.swOutcome = 'miss';
+					emitIfReady(nextSlot);
+				}
 				releaseOnce();
 			});
 		nextSlot.settled = settled;
@@ -94,6 +124,11 @@ export function createBootTimelinePrefetchController<TItem>() {
 		if (!slot) return null;
 		const active = slot;
 		slot = null;
+		if (opts.signal?.aborted) {
+			active.controller.abort();
+			active.releaseOnce();
+			return Promise.reject(opts.signal.reason ?? new DOMException('Aborted', 'AbortError'));
+		}
 		const now = opts.now ?? Date.now();
 		if (
 			active.accountId !== opts.accountId
@@ -102,18 +137,22 @@ export function createBootTimelinePrefetchController<TItem>() {
 		) {
 			active.controller.abort();
 			active.releaseOnce();
+			if (!active.outcomeEmitted) {
+				active.outcomeEmitted = true;
+				controllerOpts?.onSwPrefetchConsumed?.('miss');
+			}
 			return null;
 		}
-		if (opts.signal?.aborted) {
-			active.controller.abort();
-			active.releaseOnce();
-			return Promise.reject(opts.signal.reason ?? new DOMException('Aborted', 'AbortError'));
-		}
+		active.consumed = true;
+		emitIfReady(active);
 		return new Promise<TItem[]>((resolve, reject) => {
 			let settled = false;
 			const onAbort = () => {
 				if (settled) return;
 				settled = true;
+				if (!active.outcomeEmitted) {
+					active.abortedByConsumer = true;
+				}
 				active.controller.abort();
 				active.releaseOnce();
 				reject(opts.signal?.reason ?? new DOMException('Aborted', 'AbortError'));

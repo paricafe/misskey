@@ -4,6 +4,7 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createBootTimelinePrefetchController } from '@@/js/boot-timeline-prefetch.js';
 import { fetchJsonWithRetry, fetchWithRetry, NetworkTimeoutError, ResponseStreamReadError } from '@@/js/network.js';
 import type { TelemetryIngestPayload } from '@@/js/telemetry/buffer.js';
 import {
@@ -19,6 +20,7 @@ import {
 	recordNavSwitch,
 	recordPreloadRecovery,
 	recordPwaHandoffTelemetry,
+	recordSwBootPrefetchOutcome,
 	recordUiBoundaryCrash,
 	startExperienceTelemetryCollectors,
 	TelemetryBuffer,
@@ -815,5 +817,95 @@ describe('frontend-shared experience telemetry', () => {
 			sum: 0,
 		}));
 		expect(payload.histograms.some((h) => h.name === 'boot_first_note_ms')).toBe(false);
+	});
+
+	test('records SW boot timeline prefetch hit, miss, and fail strictly on consumed slots', async () => {
+		const finish = collectBeacons(0.5);
+		initExperienceTelemetry({ ui: 'classic', apiUrl: '/api', version: '2026.12.1-pari.8' });
+		const controller = createBootTimelinePrefetchController<string>({
+			onSwPrefetchConsumed: recordSwBootPrefetchOutcome,
+		});
+
+		controller.start({
+			key: 'k-hit',
+			accountId: 'me',
+			now: 1000,
+			run: async (_signal, report) => {
+				report('hit');
+				return ['n1'];
+			},
+		});
+		expect(await controller.consume({ key: 'k-hit', accountId: 'me', now: 1200 })).toEqual(['n1']);
+
+		controller.start({
+			key: 'k-miss',
+			accountId: 'me',
+			now: 2000,
+			run: async (_signal, report) => {
+				report('miss');
+				return ['n2'];
+			},
+		});
+		expect(await controller.consume({ key: 'k-miss', accountId: 'me', now: 2100 })).toEqual(['n2']);
+
+		controller.start({
+			key: 'k-fail',
+			accountId: 'me',
+			now: 3000,
+			run: async (_signal, report) => {
+				report('fail');
+				return ['n3'];
+			},
+		});
+		expect(await controller.consume({ key: 'k-fail', accountId: 'me', now: 3100 })).toEqual(['n3']);
+
+		controller.start({
+			key: 'k-expired',
+			accountId: 'me',
+			now: 4000,
+			run: async (_signal, report) => {
+				report('hit');
+				return ['late'];
+			},
+		});
+		expect(controller.consume({ key: 'k-expired', accountId: 'me', now: 25_000 })).toBeNull();
+
+		controller.start({
+			key: 'k-unconsumed-1',
+			accountId: 'me',
+			now: 30_000,
+			run: async (_signal, report) => {
+				report('hit');
+				return ['x'];
+			},
+		});
+		controller.clear();
+
+		controller.start({
+			key: 'k-replaced',
+			accountId: 'me',
+			now: 31_000,
+			run: async (_signal, report) => {
+				report('fail');
+				return ['y'];
+			},
+		});
+		controller.start({
+			key: 'k-aborted',
+			accountId: 'me',
+			now: 32_000,
+			run: async () => new Promise<string[]>(() => {}),
+		});
+		const consumerAbort = new AbortController();
+		const pending = controller.consume({ key: 'k-aborted', accountId: 'me', signal: consumerAbort.signal, now: 32_100 });
+		consumerAbort.abort();
+		await expect(pending).rejects.toThrow();
+
+		const packets = await finish();
+		const counters = packets.flatMap((p) => p.counters);
+		const map = Object.fromEntries(counters.map((c) => [c.name, c.value]));
+		expect(map.sw_boot_prefetch_hit).toBe(1);
+		expect(map.sw_boot_prefetch_miss).toBe(2);
+		expect(map.sw_boot_prefetch_fail).toBe(1);
 	});
 });

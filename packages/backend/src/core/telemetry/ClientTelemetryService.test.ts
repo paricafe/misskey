@@ -587,8 +587,57 @@ describe('ClientTelemetryService', () => {
 			preloadRecoveryCount: 0,
 			swShellHitCount: 3,
 			swShellSkewEvictCount: 1,
+			swBootPrefetchHitCount: 0,
+			swBootPrefetchMissCount: 0,
+			swBootPrefetchFailCount: 0,
+			swBootPrefetchTotalCount: 0,
+			swBootPrefetchHitRatePct: null,
 			tlSnapshotHitCount: 4,
 			tlSnapshotErrCount: 5,
+		});
+		const prefetchIngest = validateAndNormalizeIngestPayload({
+			schemaVersion: 1,
+			ctx: {
+				client: 'classic-web-pc',
+				version: '2026.12.1-pari.8',
+				platform: 'desktop-chromium',
+				netClass: 'fast',
+			},
+			counters: [
+				{ name: 'sw_boot_prefetch_hit', scope: 'global', value: 3 },
+				{ name: 'sw_boot_prefetch_miss', scope: 'global', value: 1 },
+				{ name: 'sw_boot_prefetch_fail', scope: 'global', value: 1 },
+			],
+		});
+		expect(prefetchIngest?.counters.map((c) => `${c.name}:${c.value}`)).toEqual([
+			'sw_boot_prefetch_hit:3',
+			'sw_boot_prefetch_miss:1',
+			'sw_boot_prefetch_fail:1',
+		]);
+		const prefetchBundle = buildAiExportBundle({
+			filters: { range: '24h' },
+			from: new Date(now.getTime() - 3600_000),
+			to: now,
+			currentVersion: '2026.12.1-pari.8',
+			previousVersion: null,
+			histRows: [],
+			cntRows: prefetchIngest!.counters.map((c) => ({
+				bucketHour: now,
+				client: 'classic-web-pc',
+				version: '2026.12.1-pari.8',
+				platform: 'desktop-chromium',
+				netClass: 'fast',
+				metric: c.name,
+				scope: c.scope,
+				totalCount: c.value,
+			})),
+		});
+		expect(prefetchBundle.breakdowns.bootAndCache).toMatchObject({
+			swBootPrefetchHitCount: 3,
+			swBootPrefetchMissCount: 1,
+			swBootPrefetchFailCount: 1,
+			swBootPrefetchTotalCount: 5,
+			swBootPrefetchHitRatePct: 60,
 		});
 		expect(bundle.anomalies.some((a) => a.metric === 'boot_hang')).toBe(false);
 		expect(bundle.anomalies.some((a) => a.metric === 'tl_snapshot_err' && a.severity === 'medium')).toBe(true);

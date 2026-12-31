@@ -504,12 +504,22 @@ export function buildPerformanceBreakdown(
 		preloadRecoveryCount: sumCounterRows(cntRows, 'preload_recovery'),
 	};
 
+	const swBootPrefetchHitCount = sumCounterRows(cntRows, 'sw_boot_prefetch_hit');
+	const swBootPrefetchMissCount = sumCounterRows(cntRows, 'sw_boot_prefetch_miss');
+	const swBootPrefetchFailCount = sumCounterRows(cntRows, 'sw_boot_prefetch_fail');
+	const swBootPrefetchTotalCount = swBootPrefetchHitCount + swBootPrefetchMissCount + swBootPrefetchFailCount;
+
 	const bootAndCache = {
 		bootHangCount: sumCounterRows(cntRows, 'boot_hang'),
 		bootGateTimeoutCount: sumCounterRows(cntRows, 'boot_gate_timeout'),
 		preloadRecoveryCount: sumCounterRows(cntRows, 'preload_recovery'),
 		swShellHitCount: sumCounterRows(cntRows, 'sw_shell_hit'),
 		swShellSkewEvictCount: sumCounterRows(cntRows, 'sw_shell_skew_evict'),
+		swBootPrefetchHitCount,
+		swBootPrefetchMissCount,
+		swBootPrefetchFailCount,
+		swBootPrefetchTotalCount,
+		swBootPrefetchHitRatePct: swBootPrefetchTotalCount > 0 ? roundPct(swBootPrefetchHitCount, swBootPrefetchTotalCount) : null,
 		tlSnapshotHitCount: sumCounterRows(cntRows, 'tl_snapshot_hit'),
 		tlSnapshotErrCount: sumCounterRows(cntRows, 'tl_snapshot_err'),
 	};

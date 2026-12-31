@@ -10,6 +10,7 @@ import {
 } from '@@/js/boot-timeline-prefetch.js';
 import { isSafeMode } from '@@/js/config.js';
 import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
+import { recordSwBootPrefetchOutcome } from '@@/js/telemetry/index.js';
 import { resolveInitialTimelineRequestBudget } from '@@/js/network.js';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
@@ -45,7 +46,9 @@ export type ClassicBootTimelineTarget = {
 	data: Record<string, unknown>;
 };
 
-const classicBootTimelinePrefetch = createBootTimelinePrefetchController<Misskey.entities.Note>();
+const classicBootTimelinePrefetch = createBootTimelinePrefetchController<Misskey.entities.Note>({
+	onSwPrefetchConsumed: recordSwBootPrefetchOutcome,
+});
 
 let classicStoreHydrated = false;
 
@@ -183,15 +186,20 @@ export function startClassicBootTimelinePrefetch(
 		key,
 		accountId,
 		holdBootGate: () => holdFrontendBootGate('boot:timeline-prefetch'),
-		run: async (signal) => {
+		run: async (signal, reportSwOutcome) => {
 			const claimed = await claimSwBootTimelinePrefetchDetailed<Misskey.entities.Note>({
 				key,
 				signal,
 				onIngest: ingestClassicUsersFromPayload,
 			});
-			if (claimed.status === 'hit') return claimed.items;
+			if (claimed.status === 'hit') {
+				reportSwOutcome('hit');
+				return claimed.items;
+			}
+			const swAttemptFailed = claimed.status === 'attempt-failed';
+			reportSwOutcome(swAttemptFailed ? 'fail' : 'miss');
 			const budget = resolveInitialTimelineRequestBudget({
-				swAttemptFailed: claimed.status === 'attempt-failed',
+				swAttemptFailed,
 			});
 			return await (misskeyApi(
 				target.endpoint,

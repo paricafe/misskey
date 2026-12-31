@@ -15,6 +15,7 @@ import {
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
 import { resolveInitialTimelineRequestBudget } from '@@/js/network.js';
+import { recordSwBootPrefetchOutcome } from '@@/js/telemetry/index.js';
 import type { SwBootTimelinePrefetchClaimResult } from '@@/js/sw-boot-descriptor.js';
 import {
 	buildBootTimelinePrefetchKey,
@@ -123,7 +124,9 @@ const DEFAULT_FILTER: PakkiTimelineFilter = {
 	onlyFiles: false,
 };
 
-const pakkiBootTimelinePrefetch = createBootTimelinePrefetchController<Misskey.entities.Note>();
+const pakkiBootTimelinePrefetch = createBootTimelinePrefetchController<Misskey.entities.Note>({
+	onSwPrefetchConsumed: recordSwBootPrefetchOutcome,
+});
 
 export function clearPakkiBootTimelinePrefetch(): void {
 	pakkiBootTimelinePrefetch.clear();
@@ -217,15 +220,32 @@ export function startPakkiBootTimelinePrefetch(opts: {
 		key: target.key,
 		accountId: opts.accountId,
 		holdBootGate: () => holdPakkiBootGate('boot:timeline-prefetch'),
-		run: async (signal) => {
+		run: async (signal, reportSwOutcome) => {
 			let swAttemptFailed = false;
 			if (opts.claimPrefetch) {
-				const claimed = await opts.claimPrefetch(target.key, signal);
-				if (Array.isArray(claimed)) return claimed;
-				if (claimed && typeof claimed === 'object' && 'status' in claimed) {
-					if (claimed.status === 'hit') return claimed.items;
-					swAttemptFailed = claimed.status === 'attempt-failed';
+				let claimed: Misskey.entities.Note[] | SwBootTimelinePrefetchClaimResult<Misskey.entities.Note> | null;
+				try {
+					claimed = await opts.claimPrefetch(target.key, signal);
+				} catch (err) {
+					if (!signal.aborted) reportSwOutcome('fail');
+					throw err;
 				}
+				if (Array.isArray(claimed)) {
+					reportSwOutcome('hit');
+					return claimed;
+				}
+				if (claimed && typeof claimed === 'object' && 'status' in claimed) {
+					if (claimed.status === 'hit') {
+						reportSwOutcome('hit');
+						return claimed.items;
+					}
+					swAttemptFailed = claimed.status === 'attempt-failed';
+					reportSwOutcome(swAttemptFailed ? 'fail' : 'miss');
+				} else {
+					reportSwOutcome('miss');
+				}
+			} else {
+				reportSwOutcome('miss');
 			}
 			const budget = resolveInitialTimelineRequestBudget({ swAttemptFailed });
 			return await pakkiApi<Misskey.entities.Note[]>(target.endpoint, target.requestParams, signal, undefined, budget);

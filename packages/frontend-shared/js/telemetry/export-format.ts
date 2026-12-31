@@ -136,6 +136,11 @@ type ExportBundleLike = {
 			preloadRecoveryCount?: number;
 			swShellHitCount?: number;
 			swShellSkewEvictCount?: number;
+			swBootPrefetchHitCount?: number;
+			swBootPrefetchMissCount?: number;
+			swBootPrefetchFailCount?: number;
+			swBootPrefetchTotalCount?: number;
+			swBootPrefetchHitRatePct?: number | null;
 			tlSnapshotHitCount?: number;
 			tlSnapshotErrCount?: number;
 		};
@@ -351,6 +356,9 @@ export function formatTelemetryBundleMarkdown(rawBundle: unknown): string {
 	if (bootAndCache) {
 		lines.push('## P0 Boot & Cache Health');
 		lines.push(`- SW Shell: hits=${bootAndCache.swShellHitCount ?? 0}, skewEvicts=${bootAndCache.swShellSkewEvictCount ?? 0}`);
+		const prefetchDenom = bootAndCache.swBootPrefetchTotalCount
+			?? ((bootAndCache.swBootPrefetchHitCount ?? 0) + (bootAndCache.swBootPrefetchMissCount ?? 0) + (bootAndCache.swBootPrefetchFailCount ?? 0));
+		lines.push(`- SW Boot Prefetch: hits=${bootAndCache.swBootPrefetchHitCount ?? 0}, misses=${bootAndCache.swBootPrefetchMissCount ?? 0}, fails=${bootAndCache.swBootPrefetchFailCount ?? 0} (hitRate=${fmtRate(bootAndCache.swBootPrefetchHitRatePct)}, denom=${prefetchDenom})`);
 		lines.push(`- Timeline Snapshots: hits=${bootAndCache.tlSnapshotHitCount ?? 0}, errors=${bootAndCache.tlSnapshotErrCount ?? 0}`);
 		lines.push(`- Boot: gateTimeouts=${bootAndCache.bootGateTimeoutCount ?? 0}, preloadRecovery=${bootAndCache.preloadRecoveryCount ?? 0}, hangs(>15s)=${bootAndCache.bootHangCount ?? 0}`);
 		lines.push('');
