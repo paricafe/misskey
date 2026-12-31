@@ -13,11 +13,25 @@ import { PakkiInput } from '../../ui/PakkiInput.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiForgotPasswordForm } from './PakkiForgotPasswordForm.js';
 import styles from './pakki-auth.module.scss';
+import type { PakkiApiDialogCustomErrors } from '../../overlays/PakkiOverlayHost.js';
 import type { FormEvent } from 'react';
 
 export type PakkiResetPasswordPageProps = {
 	token?: string | null;
 };
+
+function getResetPasswordErrors(): PakkiApiDialogCustomErrors {
+	return {
+		'64b6f368-7a7e-4e92-9218-3c816f170174': {
+			title: pakkiI18n.ts.somethingHappened,
+			text: pakkiI18n.ts._forgotPassword.invalidToken,
+		},
+		'8c54607b-4f9e-49b0-a824-d48c01494a1f': {
+			title: pakkiI18n.ts.somethingHappened,
+			text: pakkiI18n.ts._forgotPassword.expiredToken,
+		},
+	};
+}
 
 export function PakkiResetPasswordPage({ token }: PakkiResetPasswordPageProps) {
 	const bridge = useOptionalPakkiBridge();
@@ -45,7 +59,7 @@ export function PakkiResetPasswordPage({ token }: PakkiResetPasswordPageProps) {
 			await pakkiApiWithDialog('reset-password', {
 				token,
 				password,
-			});
+			}, getResetPasswordErrors());
 			goHome();
 		} catch {
 		} finally {

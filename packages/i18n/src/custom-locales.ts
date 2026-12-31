@@ -123,6 +123,10 @@ const customLocales: Record<string, ILocale> = {
 				linkInvalid: 'The confirmation link is invalid or has already been used.',
 			},
 		},
+		_forgotPassword: {
+			invalidToken: 'The password reset link is invalid or has already been used.',
+			expiredToken: 'The password reset link has expired (30 minutes). Please request a new one.',
+		},
 		_permissions: {
 			'write:admin:approve-user': 'Approve account registrations',
 			'write:admin:decline-user': 'Decline account registrations',
@@ -584,6 +588,10 @@ const customLocales: Record<string, ILocale> = {
 				linkInvalid: '确认链接无效或已使用。',
 			},
 		},
+		_forgotPassword: {
+			invalidToken: '密码重置链接无效或已被使用。',
+			expiredToken: '密码重置链接已过期（超过 30 分钟），请重新申请。',
+		},
 		_permissions: {
 			'write:admin:approve-user': '批准账户注册申请',
 			'write:admin:decline-user': '拒绝账户注册申请',
@@ -1043,6 +1051,10 @@ const customLocales: Record<string, ILocale> = {
 				linkExpired: '確認連結已過期（超過 30 分鐘），請重新註冊。',
 				linkInvalid: '確認連結無效或已使用。',
 			},
+		},
+		_forgotPassword: {
+			invalidToken: '密碼重設連結無效或已被使用。',
+			expiredToken: '密碼重設連結已過期（超過 30 分鐘），請重新申請。',
 		},
 		_permissions: {
 			'write:admin:approve-user': '核准帳號註冊申請',

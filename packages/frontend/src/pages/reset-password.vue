@@ -22,6 +22,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { defineAsyncComponent, onMounted, ref, computed } from 'vue';
 import MkInput from '@/components/MkInput.vue';
 import MkButton from '@/components/MkButton.vue';
+import type { ApiWithDialogCustomErrors } from '@/os.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
@@ -33,13 +34,27 @@ const props = defineProps<{
 
 const password = ref('');
 
+const resetPasswordErrors: ApiWithDialogCustomErrors = {
+	'64b6f368-7a7e-4e92-9218-3c816f170174': {
+		title: i18n.ts.somethingHappened,
+		text: i18n.ts._forgotPassword.invalidToken,
+	},
+	'8c54607b-4f9e-49b0-a824-d48c01494a1f': {
+		title: i18n.ts.somethingHappened,
+		text: i18n.ts._forgotPassword.expiredToken,
+	},
+};
+
 async function save() {
 	if (props.token == null) return;
-	await os.apiWithDialog('reset-password', {
-		token: props.token,
-		password: password.value,
-	});
-	mainRouter.push('/');
+	try {
+		await os.apiWithDialog('reset-password', {
+			token: props.token,
+			password: password.value,
+		}, undefined, resetPasswordErrors);
+		mainRouter.push('/');
+	} catch {
+	}
 }
 
 onMounted(async () => {

@@ -9115,6 +9115,14 @@ export interface Locale extends ILocale {
          * このサーバーではメールがサポートされていないため、パスワードリセットを行う場合は管理者までお問い合わせください。
          */
         "contactAdmin": string;
+        /**
+         * パスワードリセットリンクが無効か、すでに使用されています。
+         */
+        "invalidToken": string;
+        /**
+         * パスワードリセットリンクの有効期限（30分）が切れています。もう一度リクエストしてください。
+         */
+        "expiredToken": string;
     };
     "_gallery": {
         /**

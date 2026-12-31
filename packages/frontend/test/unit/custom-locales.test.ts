@@ -85,6 +85,8 @@ const customPaths = [
 	'_signup._errors.reasonTooLong',
 	'_signup._errors.linkExpired',
 	'_signup._errors.linkInvalid',
+	'_forgotPassword.invalidToken',
+	'_forgotPassword.expiredToken',
 	'_permissions.write:admin:approve-user',
 	'_permissions.write:admin:decline-user',
 	'_moderationLogTypes.approve',
@@ -169,8 +171,8 @@ const customPaths = [
 ];
 
 describe('Pari custom locales', () => {
-	test('retains the 185 custom source fields, including unused and historical keys', () => {
-		expect(customPaths).toHaveLength(185);
+	test('retains the 187 custom source fields, including unused and historical keys', () => {
+		expect(customPaths).toHaveLength(187);
 		expect(new Set(customPaths).size).toBe(customPaths.length);
 		for (const path of customPaths) {
 			expect(japaneseLeaves.get(path)?.trim(), path).toBeTruthy();

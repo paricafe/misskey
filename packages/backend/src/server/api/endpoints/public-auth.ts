@@ -182,13 +182,23 @@ export const publicAuthEndpoints = {
 		await new Promise(resolve => setTimeout(resolve, 1000));
 	}),
 	'reset-password': defineEndpoint({
-		tags: ['reset password'], requireCredential: false, description: 'Complete the password reset that was previously requested.', errors: {},
-	}, p.obj({ token: p.str(), password: p.str() }, ['token', 'password']), async (ps, _me, ctx) => {
-		const req = await ctx.passwordResetRequestsRepository.findOneByOrFail({ token: ps.token });
-		if (Date.now() - ctx.idService.parse(req.id).date.getTime() > 1800000) throw new Error();
+		tags: ['reset password'],
+		requireCredential: false,
+		description: 'Complete the password reset that was previously requested.',
+		errors: {
+			invalidToken: err('INVALID_TOKEN', 'The password reset token is invalid or has already been used.', '64b6f368-7a7e-4e92-9218-3c816f170174'),
+			expiredToken: err('EXPIRED_TOKEN', 'The password reset token has expired.', '8c54607b-4f9e-49b0-a824-d48c01494a1f'),
+		},
+	}, p.obj({ token: p.str(), password: p.str() }, ['token', 'password']), async (ps, _me, ctx, ext) => {
+		const req = await ctx.passwordResetRequestsRepository.findOneBy({ token: ps.token });
+		if (req == null) throw new ApiError(ext.errors.invalidToken);
+		if (Date.now() - ctx.idService.parse(req.id).date.getTime() > 1800000) {
+			await ctx.passwordResetRequestsRepository.delete(req.id);
+			throw new ApiError(ext.errors.expiredToken);
+		}
 		const hash = await bcrypt.hash(ps.password, await bcrypt.genSalt(8));
 		await ctx.userProfilesRepository.update(req.userId, { password: hash });
-		ctx.passwordResetRequestsRepository.delete(req.id);
+		await ctx.passwordResetRequestsRepository.delete(req.id);
 	}),
 	'sw/register': defineEndpoint({
 		tags: ['account'], requireCredential: true, secure: true, limit: { duration: ms('1min'), max: 10 }, description: 'Register to receive push notifications.',
