@@ -158,4 +158,132 @@ describe('remote actor field length bounds', () => {
 
 		await expect(svc.createPerson('https://remote.example/users/new-uri')).rejects.toBeInstanceOf(Bull.UnrecoverableError);
 	});
+
+	function createPersonMediaFixture(opts: {
+		resolveImage: ReturnType<typeof vi.fn>;
+		canUpdateBioMedia: boolean;
+		icon?: unknown;
+		image?: unknown;
+	}) {
+		const savedUser = {
+			id: 'created-user',
+			uri: 'https://remote.example/users/alice',
+			host: 'remote.example',
+			username: 'alice',
+		};
+		const em = {
+			save: vi.fn().mockImplementation(async (entity: unknown) => {
+				if (entity instanceof MiUser) return { ...savedUser };
+				return entity;
+			}),
+		};
+		const usersRepository = {
+			update: vi.fn().mockResolvedValue({ affected: 1 }),
+			findOneBy: vi.fn().mockResolvedValue(null),
+		};
+		const cacheService = {
+			uriPersonCache: { set: vi.fn() },
+		};
+		const updateFeatured = vi.fn().mockResolvedValue(undefined);
+		const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+		const svc = Object.create(ApPersonService.prototype) as ApPersonService;
+		Object.assign(svc, {
+			config: { host: 'local.example' },
+			meta: { enableStatsForFederatedInstances: false, enableChartsForFederatedInstances: false },
+			utilityService: {
+				punyHost: () => 'remote.example',
+				toPuny: () => 'local.example',
+			},
+			apResolverService: {
+				createResolver: vi.fn().mockResolvedValue({
+					resolve: vi.fn().mockResolvedValue({
+						id: savedUser.uri,
+						type: 'Person',
+						preferredUsername: 'alice',
+						inbox: 'https://remote.example/users/alice/inbox',
+						icon: opts.icon,
+						image: opts.image,
+					}),
+				}),
+			},
+			apNoteService: { extractEmojis: vi.fn().mockResolvedValue([]) },
+			apImageService: { resolveImage: opts.resolveImage },
+			roleService: {
+				getUserPolicies: vi.fn().mockResolvedValue({ canUpdateBioMedia: opts.canUpdateBioMedia }),
+			},
+			driveFileEntityService: {
+				getPublicUrl: vi.fn((file: { url: string }) => file.url),
+			},
+			idService: { gen: vi.fn().mockReturnValue('created-user') },
+			usersChart: { update: vi.fn() },
+			hashtagService: { updateUsertags: vi.fn() },
+			cacheService,
+			usersRepository,
+			db: {
+				transaction: vi.fn(async (work: (m: typeof em) => Promise<void>) => work(em)),
+			},
+			logger,
+		});
+		Object.defineProperty(svc, 'validateActor', { value: (obj: unknown) => obj });
+		Object.defineProperty(svc, 'analyzeAttachments', { value: () => [] });
+		Object.defineProperty(svc, 'resolveCollectionVisibilities', { value: vi.fn().mockResolvedValue(['public', 'public']) });
+		Object.defineProperty(svc, 'limitEmojiTags', { value: () => [] });
+		Object.defineProperty(svc, 'updateFeatured', { value: updateFeatured });
+		return { svc, savedUser, usersRepository, cacheService, updateFeatured, logger };
+	}
+
+	test('skips usersRepository.update when both avatar and banner fail to resolve while keeping cache and featured updates', async () => {
+		const { svc, savedUser, usersRepository, cacheService, updateFeatured, logger } = createPersonMediaFixture({
+			resolveImage: vi.fn().mockRejectedValue(new Error('media fetch failed')),
+			canUpdateBioMedia: true,
+			icon: { type: 'Image', url: 'https://remote.example/avatar.png' },
+			image: { type: 'Image', url: 'https://remote.example/banner.png' },
+		});
+
+		const created = await svc.createPerson(savedUser.uri);
+
+		expect(created).toEqual(savedUser);
+		expect(usersRepository.update).not.toHaveBeenCalled();
+		expect(logger.error).not.toHaveBeenCalled();
+		expect(cacheService.uriPersonCache.set).toHaveBeenCalledTimes(2);
+		expect(cacheService.uriPersonCache.set).toHaveBeenLastCalledWith(savedUser.uri, savedUser);
+		expect(updateFeatured).toHaveBeenCalledWith(savedUser.id, expect.anything());
+	});
+
+	test('skips usersRepository.update when bio media policy disallows updating avatar/banner', async () => {
+		const { svc, savedUser, usersRepository, cacheService, updateFeatured } = createPersonMediaFixture({
+			resolveImage: vi.fn().mockResolvedValue({ id: 'file-1', url: 'https://remote.example/avatar.png', blurhash: 'bh' }),
+			canUpdateBioMedia: false,
+			icon: { type: 'Image', url: 'https://remote.example/avatar.png' },
+		});
+
+		await svc.createPerson(savedUser.uri);
+
+		expect(usersRepository.update).not.toHaveBeenCalled();
+		expect(cacheService.uriPersonCache.set).toHaveBeenCalledTimes(2);
+		expect(updateFeatured).toHaveBeenCalledWith(savedUser.id, expect.anything());
+	});
+
+	test('updates user and cache with resolved avatar fields when policy allows bio media', async () => {
+		const { svc, savedUser, usersRepository, cacheService, updateFeatured } = createPersonMediaFixture({
+			resolveImage: vi.fn().mockResolvedValue({ id: 'file-1', url: 'https://remote.example/avatar.png', blurhash: 'bh' }),
+			canUpdateBioMedia: true,
+			icon: { type: 'Image', url: 'https://remote.example/avatar.png' },
+		});
+
+		const created = await svc.createPerson(savedUser.uri);
+
+		const expectedUpdates = {
+			avatarId: 'file-1',
+			avatarUrl: 'https://remote.example/avatar.png',
+			avatarBlurhash: 'bh',
+			bannerId: null,
+			bannerUrl: null,
+			bannerBlurhash: null,
+		};
+		expect(usersRepository.update).toHaveBeenCalledExactlyOnceWith(savedUser.id, expectedUpdates);
+		expect(created).toEqual({ ...savedUser, ...expectedUpdates });
+		expect(cacheService.uriPersonCache.set).toHaveBeenLastCalledWith(savedUser.uri, { ...savedUser, ...expectedUpdates });
+		expect(updateFeatured).toHaveBeenCalledWith(savedUser.id, expect.anything());
+	});
 });

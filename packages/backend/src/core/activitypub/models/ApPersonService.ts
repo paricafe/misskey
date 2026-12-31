@@ -389,8 +389,10 @@ export class ApPersonService implements OnModuleInit {
 
 		try {
 			const updates = await this.resolveAvatarAndBanner(user, person.icon, person.image);
-			await this.usersRepository.update(user.id, updates);
-			user = { ...user, ...updates };
+			if (Object.keys(updates).length > 0) {
+				await this.usersRepository.update(user.id, updates);
+				user = { ...user, ...updates };
+			}
 			this.cacheService.uriPersonCache.set(user.uri, user);
 		} catch (err) {
 			if (isRoutineRemotePersonFetchError(err)) {
