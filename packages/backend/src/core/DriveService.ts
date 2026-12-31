@@ -5,9 +5,10 @@
 
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import * as Bull from 'bullmq';
 import sharp, { type Sharp } from 'sharp';
 import { sharpBmp } from '@misskey-dev/sharp-read-bmp';
-import { In, IsNull, QueryFailedError } from 'typeorm';
+import { EntityNotFoundError, In, IsNull, QueryFailedError } from 'typeorm';
 import type { PutObjectCommandInput } from '@aws-sdk/client-s3';
 import { DI } from '@/di-symbols.js';
 import type { DriveFilesRepository, UsersRepository, DriveFoldersRepository, UserProfilesRepository, MiMeta } from '@/models/_.js';
@@ -76,6 +77,30 @@ const MIME_TO_EXT: Record<string, string> = {
 	'image/avif': '.avif', 'image/apng': '.apng', 'image/vnd.mozilla.apng': '.apng',
 };
 const SENSITIVITY_THRESHOLD: Record<string, number> = { veryHigh: 0.1, high: 0.3, low: 0.7, veryLow: 0.9 };
+export const DRIVE_FILE_MAX_URL_LENGTH = 1024;
+const DRIVE_FILE_USER_FK_CONSTRAINT = 'FK_860fa6f6c7df5bb887249fba22e';
+
+export function exceedsDriveFileUrlLimit(value: string | null | undefined): boolean {
+	if (value == null || value.length <= DRIVE_FILE_MAX_URL_LENGTH) return false;
+	return Array.from(value).length > DRIVE_FILE_MAX_URL_LENGTH;
+}
+
+function isMissingDriveUserEntityError(err: unknown): boolean {
+	if (!(err instanceof EntityNotFoundError) && !(err instanceof Error && err.name === 'EntityNotFoundError')) {
+		return false;
+	}
+	return /\bMiUser\b/.test(err.message);
+}
+
+function isDriveFileUserFkError(err: unknown): boolean {
+	if (!(err instanceof QueryFailedError)) return false;
+	const driverError = err.driverError as { code?: string; constraint?: string } | undefined;
+	if (driverError?.code !== undefined && driverError.code !== '23503') return false;
+	if (driverError?.constraint !== undefined) {
+		return driverError.constraint === DRIVE_FILE_USER_FK_CONSTRAINT;
+	}
+	return err.message.includes(DRIVE_FILE_USER_FK_CONSTRAINT);
+}
 
 @Injectable()
 export class DriveService {
@@ -155,6 +180,7 @@ export class DriveService {
 		file.size = size;
 
 		const uploadedKeys: string[] = [];
+		const internalKeys: string[] = [];
 
 		if (this.meta.useObjectStorage) {
 			let [ext] = name.match(/\.([a-zA-Z0-9_-]+)$/) ?? [''];
@@ -210,17 +236,38 @@ export class DriveService {
 			const thumbnailAccessKey = `thumbnail-${randomUUID()}`;
 			const webpublicAccessKey = `webpublic-${randomUUID()}`;
 			file.storedInternal = true;
-			file.url = this.internalStorageService.saveFromPath(accessKey, path);
-			file.thumbnailUrl = alts.thumbnail ? this.internalStorageService.saveFromBuffer(thumbnailAccessKey, alts.thumbnail.data) : null;
-			if (file.thumbnailUrl) this.registerLogger.info(`thumbnail stored: ${thumbnailAccessKey}`);
-			file.webpublicUrl = alts.webpublic ? this.internalStorageService.saveFromBuffer(webpublicAccessKey, alts.webpublic.data) : null;
-			if (file.webpublicUrl) this.registerLogger.info(`web stored: ${webpublicAccessKey}`);
+			try {
+				file.url = this.internalStorageService.saveFromPath(accessKey, path);
+				internalKeys.push(accessKey);
+				file.thumbnailUrl = alts.thumbnail ? this.internalStorageService.saveFromBuffer(thumbnailAccessKey, alts.thumbnail.data) : null;
+				if (file.thumbnailUrl) {
+					internalKeys.push(thumbnailAccessKey);
+					this.registerLogger.info(`thumbnail stored: ${thumbnailAccessKey}`);
+				}
+				file.webpublicUrl = alts.webpublic ? this.internalStorageService.saveFromBuffer(webpublicAccessKey, alts.webpublic.data) : null;
+				if (file.webpublicUrl) {
+					internalKeys.push(webpublicAccessKey);
+					this.registerLogger.info(`web stored: ${webpublicAccessKey}`);
+				}
+			} catch (err) {
+				for (const key of internalKeys) this.internalStorageService.del(key);
+				throw err;
+			}
 			file.accessKey = accessKey;
 			file.thumbnailAccessKey = thumbnailAccessKey;
 			file.webpublicAccessKey = webpublicAccessKey;
 		}
 
-		if (uploadedKeys.length === 0) return this.driveFilesRepository.insertOne(file);
+		if (uploadedKeys.length === 0) {
+			try {
+				return await this.driveFilesRepository.insertOne(file);
+			} catch (err) {
+				if (err instanceof QueryFailedError && /^(22|23)[0-9A-Z]{3}$/.test((err.driverError as { code?: string } | undefined)?.code ?? '')) {
+					for (const key of internalKeys) this.internalStorageService.del(key);
+				}
+				throw err;
+			}
+		}
 
 		try {
 			const result = await this.driveFilesRepository.createQueryBuilder().insert().values(file).returning('*').execute();
@@ -349,127 +396,141 @@ export class DriveService {
 		user, path, name = null, comment = null, folderId = null, force = false, isLink = false,
 		url = null, uri = null, sensitive = null, requestIp = null, requestHeaders = null, ext = null, skipPolicyCheck = false,
 	}: AddFileArgs): Promise<MiDriveFile> {
-		const userRoleNSFW = Boolean(user && (await this.roleService.getUserPolicies(user.id)).alwaysMarkNsfw);
-		const skipNsfwCheck = user == null || userRoleNSFW || this.meta.sensitiveMediaDetection === 'none' ||
-			(this.meta.sensitiveMediaDetection === 'local' && this.userEntityService.isRemoteUser(user)) ||
-			(this.meta.sensitiveMediaDetection === 'remote' && this.userEntityService.isLocalUser(user));
-
-		const info = await this.fileInfoService.getFileInfo(path, {
-			fileName: name,
-			skipSensitiveDetection: skipNsfwCheck,
-			sensitiveThreshold: SENSITIVITY_THRESHOLD[this.meta.sensitiveMediaDetectionSensitivity] ?? 0.5,
-			sensitiveThresholdForPorn: 0.75,
-			enableSensitiveMediaDetectionForVideos: this.meta.enableSensitiveMediaDetectionForVideos,
-		});
-		this.registerLogger.info(JSON.stringify(info));
-
-		const detectedName = correctFilename((name && this.driveFileEntityService.validateFileName(name)) ? name : 'untitled', ext ?? info.type.ext);
-		const folder = folderId ? await this.driveFoldersRepository.findOneBy({ id: folderId, userId: user ? user.id : IsNull() }) : null;
-		if (folderId && folder == null) throw new IdentifiableError('b9adda75-abe9-4c6d-bf12-b5575833960d', 'No such folder.');
-
-		if (user && !force) {
-			const matched = await this.driveFilesRepository.findOneBy({ md5: info.md5, userId: user.id });
-			if (matched) {
-				this.registerLogger.info(`file with same hash is found: ${matched.id}`);
-				if (sensitive && !matched.isSensitive) {
-					await this.driveFilesRepository.update({ id: matched.id }, { isSensitive: true });
-					matched.isSensitive = true;
-				}
-				return matched;
-			}
+		if (exceedsDriveFileUrlLimit(url) || exceedsDriveFileUrlLimit(uri)) {
+			this.registerLogger.warn(`Skipped drive file with overlong URL/URI (url=${url?.length ?? 0}, uri=${uri?.length ?? 0})`);
+			throw new Bull.UnrecoverableError('skip: drive file URL or URI exceeds 1024 characters');
 		}
+		try {
+			const userRoleNSFW = Boolean(user && (await this.roleService.getUserPolicies(user.id)).alwaysMarkNsfw);
+			const skipNsfwCheck = user == null || userRoleNSFW || this.meta.sensitiveMediaDetection === 'none' ||
+				(this.meta.sensitiveMediaDetection === 'local' && this.userEntityService.isRemoteUser(user)) ||
+				(this.meta.sensitiveMediaDetection === 'remote' && this.userEntityService.isLocalUser(user));
 
-		this.registerLogger.debug(`ADD DRIVE FILE: user ${user?.id ?? 'not set'}, name ${detectedName}, tmp ${path}`);
-
-		if (user != null && !isLink && !skipPolicyCheck) {
-			const isLocalUser = this.userEntityService.isLocalUser(user);
-			const isModerator = isLocalUser ? await this.roleService.isModerator(user) : false;
-			if (!isModerator) {
-				const policies = await this.roleService.getUserPolicies(user.id);
-				const isAllowed = policies.uploadableFileTypes.some(mimeType =>
-					mimeType === '*' || mimeType === '*/*' || (mimeType.endsWith('/*') ? info.type.mime.startsWith(mimeType.slice(0, -1)) : info.type.mime === mimeType));
-				if (!isAllowed) throw new IdentifiableError('bd71c601-f9b0-4808-9137-a330647ced9b', `Unallowed file type: ${info.type.mime}`);
-
-				const driveCapacity = 1024 * 1024 * policies.driveCapacityMb;
-				const maxFileSize = 1024 * 1024 * policies.maxFileSizeMb;
-				if (maxFileSize < info.size && isLocalUser) throw new IdentifiableError('f9e4e5f3-4df4-40b5-b400-f236945f7073', 'Max file size exceeded.');
-
-				const usage = await this.driveFileEntityService.calcDriveUsageOf(user);
-				this.registerLogger.debug('drive capacity override applied');
-				this.registerLogger.debug(`overrideCap: ${driveCapacity}bytes, usage: ${usage}bytes, u+s: ${usage + info.size}bytes`);
-				if (driveCapacity < usage + info.size) {
-					if (isLocalUser) throw new IdentifiableError('c6244ed2-a39a-4e1c-bf93-f0fbd7764fa6', 'No free space.');
-					await this.expireOldFile(await this.usersRepository.findOneByOrFail({ id: user.id }) as MiRemoteUser, driveCapacity - info.size);
-				}
-			}
-		}
-
-		const properties: { width?: number; height?: number; orientation?: number } = {};
-		if (info.width) { properties.width = info.width; properties.height = info.height; }
-		if (info.orientation != null) properties.orientation = info.orientation;
-
-		const profile = user ? await this.userProfilesRepository.findOneBy({ userId: user.id }) : null;
-		let file = new MiDriveFile();
-		file.id = this.idService.gen();
-		file.userId = user ? user.id : null;
-		file.userHost = user ? user.host : null;
-		file.folderId = folder !== null ? folder.id : null;
-		file.comment = comment;
-		file.properties = properties;
-		file.blurhash = info.blurhash ?? null;
-		file.isLink = isLink;
-		file.requestIp = requestIp;
-		file.requestHeaders = requestHeaders;
-		file.maybeSensitive = info.sensitive;
-		file.maybePorn = info.porn;
-		file.isSensitive = Boolean(
-			(user && this.userEntityService.isLocalUser(user) && profile!.alwaysMarkNsfw) ||
-			(user ? (sensitive ?? false) : false) ||
-			(user && this.utilityService.isMediaSilencedHost(this.meta.mediaSilencedHosts, user.host)) ||
-			(info.sensitive && (profile?.autoSensitive || this.meta.setSensitiveFlagAutomatically)) ||
-			userRoleNSFW,
-		);
-
-		if (url !== null) {
-			file.src = url;
-			if (isLink) {
-				file.url = url;
-				file.accessKey = randomUUID();
-				file.thumbnailAccessKey = `thumbnail-${randomUUID()}`;
-				file.webpublicAccessKey = `webpublic-${randomUUID()}`;
-			}
-		}
-		if (uri !== null) file.uri = uri;
-
-		if (isLink) {
-			file.size = 0;
-			file.md5 = info.md5;
-			file.name = detectedName;
-			file.type = info.type.mime;
-			file.storedInternal = false;
-			try {
-				file = await this.driveFilesRepository.insertOne(file);
-			} catch (err) {
-				if (!isDuplicateKeyValueError(err)) {
-					this.registerLogger.error(err as Error);
-					throw err;
-				}
-				this.registerLogger.info(`already registered ${file.uri}`);
-				file = (await this.driveFilesRepository.findOneBy({ uri: file.uri!, userId: user ? user.id : IsNull() }))!;
-			}
-		} else {
-			file = await this.save(file, path, detectedName, info.type.mime, info.md5, info.size);
-		}
-
-		this.registerLogger.succ(`drive file has been created ${file.id}`);
-		if (user) {
-			this.driveFileEntityService.pack(file, { self: true }).then(packedFile => {
-				this.globalEventService.publishMainStream(user.id, 'driveFileCreated', packedFile);
-				this.globalEventService.publishDriveStream(user.id, 'fileCreated', packedFile);
+			const info = await this.fileInfoService.getFileInfo(path, {
+				fileName: name,
+				skipSensitiveDetection: skipNsfwCheck,
+				sensitiveThreshold: SENSITIVITY_THRESHOLD[this.meta.sensitiveMediaDetectionSensitivity] ?? 0.5,
+				sensitiveThresholdForPorn: 0.75,
+				enableSensitiveMediaDetectionForVideos: this.meta.enableSensitiveMediaDetectionForVideos,
 			});
+			this.registerLogger.info(JSON.stringify(info));
+
+			const detectedName = correctFilename((name && this.driveFileEntityService.validateFileName(name)) ? name : 'untitled', ext ?? info.type.ext);
+			const folder = folderId ? await this.driveFoldersRepository.findOneBy({ id: folderId, userId: user ? user.id : IsNull() }) : null;
+			if (folderId && folder == null) throw new IdentifiableError('b9adda75-abe9-4c6d-bf12-b5575833960d', 'No such folder.');
+
+			if (user && !force) {
+				const matched = await this.driveFilesRepository.findOneBy({ md5: info.md5, userId: user.id });
+				if (matched) {
+					this.registerLogger.info(`file with same hash is found: ${matched.id}`);
+					if (sensitive && !matched.isSensitive) {
+						await this.driveFilesRepository.update({ id: matched.id }, { isSensitive: true });
+						matched.isSensitive = true;
+					}
+					return matched;
+				}
+			}
+
+			this.registerLogger.debug(`ADD DRIVE FILE: user ${user?.id ?? 'not set'}, name ${detectedName}, tmp ${path}`);
+
+			if (user != null && !isLink && !skipPolicyCheck) {
+				const isLocalUser = this.userEntityService.isLocalUser(user);
+				const isModerator = isLocalUser ? await this.roleService.isModerator(user) : false;
+				if (!isModerator) {
+					const policies = await this.roleService.getUserPolicies(user.id);
+					const isAllowed = policies.uploadableFileTypes.some(mimeType =>
+						mimeType === '*' || mimeType === '*/*' || (mimeType.endsWith('/*') ? info.type.mime.startsWith(mimeType.slice(0, -1)) : info.type.mime === mimeType));
+					if (!isAllowed) throw new IdentifiableError('bd71c601-f9b0-4808-9137-a330647ced9b', `Unallowed file type: ${info.type.mime}`);
+
+					const driveCapacity = 1024 * 1024 * policies.driveCapacityMb;
+					const maxFileSize = 1024 * 1024 * policies.maxFileSizeMb;
+					if (maxFileSize < info.size && isLocalUser) throw new IdentifiableError('f9e4e5f3-4df4-40b5-b400-f236945f7073', 'Max file size exceeded.');
+
+					const usage = await this.driveFileEntityService.calcDriveUsageOf(user);
+					this.registerLogger.debug('drive capacity override applied');
+					this.registerLogger.debug(`overrideCap: ${driveCapacity}bytes, usage: ${usage}bytes, u+s: ${usage + info.size}bytes`);
+					if (driveCapacity < usage + info.size) {
+						if (isLocalUser) throw new IdentifiableError('c6244ed2-a39a-4e1c-bf93-f0fbd7764fa6', 'No free space.');
+						await this.expireOldFile(await this.usersRepository.findOneByOrFail({ id: user.id }) as MiRemoteUser, driveCapacity - info.size);
+					}
+				}
+			}
+
+			const properties: { width?: number; height?: number; orientation?: number } = {};
+			if (info.width) { properties.width = info.width; properties.height = info.height; }
+			if (info.orientation != null) properties.orientation = info.orientation;
+
+			const profile = user ? await this.userProfilesRepository.findOneBy({ userId: user.id }) : null;
+			let file = new MiDriveFile();
+			file.id = this.idService.gen();
+			file.userId = user ? user.id : null;
+			file.userHost = user ? user.host : null;
+			file.folderId = folder !== null ? folder.id : null;
+			file.comment = comment;
+			file.properties = properties;
+			file.blurhash = info.blurhash ?? null;
+			file.isLink = isLink;
+			file.requestIp = requestIp;
+			file.requestHeaders = requestHeaders;
+			file.maybeSensitive = info.sensitive;
+			file.maybePorn = info.porn;
+			file.isSensitive = Boolean(
+				(user && this.userEntityService.isLocalUser(user) && profile!.alwaysMarkNsfw) ||
+				(user ? (sensitive ?? false) : false) ||
+				(user && this.utilityService.isMediaSilencedHost(this.meta.mediaSilencedHosts, user.host)) ||
+				(info.sensitive && (profile?.autoSensitive || this.meta.setSensitiveFlagAutomatically)) ||
+				userRoleNSFW,
+			);
+
+			if (url !== null) {
+				file.src = url;
+				if (isLink) {
+					file.url = url;
+					file.accessKey = randomUUID();
+					file.thumbnailAccessKey = `thumbnail-${randomUUID()}`;
+					file.webpublicAccessKey = `webpublic-${randomUUID()}`;
+				}
+			}
+			if (uri !== null) file.uri = uri;
+
+			if (isLink) {
+				file.size = 0;
+				file.md5 = info.md5;
+				file.name = detectedName;
+				file.type = info.type.mime;
+				file.storedInternal = false;
+				try {
+					file = await this.driveFilesRepository.insertOne(file);
+				} catch (err) {
+					if (!isDuplicateKeyValueError(err)) {
+						if (!(user != null && isDriveFileUserFkError(err))) {
+							this.registerLogger.error(err as Error);
+						}
+						throw err;
+					}
+					this.registerLogger.info(`already registered ${file.uri}`);
+					file = (await this.driveFilesRepository.findOneBy({ uri: file.uri!, userId: user ? user.id : IsNull() }))!;
+				}
+			} else {
+				file = await this.save(file, path, detectedName, info.type.mime, info.md5, info.size);
+			}
+
+			this.registerLogger.succ(`drive file has been created ${file.id}`);
+			if (user) {
+				this.driveFileEntityService.pack(file, { self: true }).then(packedFile => {
+					this.globalEventService.publishMainStream(user.id, 'driveFileCreated', packedFile);
+					this.globalEventService.publishDriveStream(user.id, 'fileCreated', packedFile);
+				});
+			}
+			this.updateDriveCharts(file, true);
+			return file;
+		} catch (err) {
+			if (user != null && (isMissingDriveUserEntityError(err) || isDriveFileUserFkError(err))) {
+				this.registerLogger.warn(`Skipped drive file registration for missing user ${user.id}: ${err}`);
+				throw new Bull.UnrecoverableError(`skip: drive file owner not found (${user.id})`);
+			}
+			throw err;
 		}
-		this.updateDriveCharts(file, true);
-		return file;
 	}
 
 	@bindThis
@@ -545,6 +606,10 @@ export class DriveService {
 		url, user, folderId = null, uri = null, sensitive = false, force = false,
 		isLink = false, comment = null, requestIp = null, requestHeaders = null,
 	}: UploadFromUrlArgs): Promise<MiDriveFile> {
+		if (exceedsDriveFileUrlLimit(url) || exceedsDriveFileUrlLimit(uri)) {
+			this.downloaderLogger.warn(`Skipped overlong remote media URL/URI (url=${url.length}, uri=${uri?.length ?? 0})`);
+			throw new Bull.UnrecoverableError('skip: remote media URL or URI exceeds 1024 characters');
+		}
 		const [path, cleanup] = await createTemp();
 		try {
 			const { filename: name } = await this.downloadService.downloadUrl(url, path);
@@ -554,6 +619,7 @@ export class DriveService {
 			return driveFile;
 		} catch (err) {
 			const isRoutineRemoteMediaError = (err instanceof StatusError && (!err.isRetryable || err.statusCode === 429))
+				|| (err instanceof Bull.UnrecoverableError)
 				|| (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError'));
 			if (isRoutineRemoteMediaError) {
 				this.downloaderLogger.warn(`Failed to create drive file: ${err}`, { url });

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import * as Bull from 'bullmq';
 import { describe, expect, test, vi } from 'vitest';
 import { ApiError } from '@/server/api/error.js';
 import { pollVoteErrors } from '@/core/PollVoteService.js';
@@ -546,6 +547,57 @@ describe(ApNoteService, () => {
 		expect(apImageService.resolveImage).not.toHaveBeenCalled();
 		expect(apMentionService.extractApMentions).not.toHaveBeenCalled();
 		expect(noteUpdateService.update).not.toHaveBeenCalled();
+	});
+
+	test('preserves existing attachments when an inline attachment URL exceeds 1024 characters', async () => {
+		const { service, noteUpdateService, apImageService, originNote } = createService({ fileIds: ['existing-file'] });
+		const overlongUrl = 'https://remote.example/' + 'x'.repeat(1025 - 'https://remote.example/'.length);
+
+		await expect(service.updateNote({
+			...update,
+			attachment: [
+				{ type: 'Document', url: 'https://remote.example/files/valid.png' },
+				{ type: 'Document', url: overlongUrl },
+			],
+		} as never)).rejects.toBeInstanceOf(Bull.UnrecoverableError);
+
+		expect(apImageService.resolveImage).not.toHaveBeenCalled();
+		expect(noteUpdateService.update).not.toHaveBeenCalled();
+		expect(originNote.fileIds).toEqual(['existing-file']);
+	});
+
+	test('preserves existing attachments when resolveImage throws UnrecoverableError for an overlong attachment', async () => {
+		const { service, noteUpdateService, apImageService, originNote } = createService({ fileIds: ['existing-file'] });
+		apImageService.resolveImage.mockRejectedValueOnce(new Bull.UnrecoverableError('skip: remote image URL exceeds 1024 characters'));
+
+		await expect(service.updateNote({
+			...update,
+			attachment: ['https://remote.example/objects/media-1'],
+		} as never)).rejects.toBeInstanceOf(Bull.UnrecoverableError);
+
+		expect(apImageService.resolveImage).toHaveBeenCalledOnce();
+		expect(noteUpdateService.update).not.toHaveBeenCalled();
+		expect(originNote.fileIds).toEqual(['existing-file']);
+	});
+
+	test('updates attachments normally when attachment URL length is exactly 1024 characters', async () => {
+		const { service, noteUpdateService, apImageService } = createService({ fileIds: ['existing-file'] });
+		const exactUrl = 'https://remote.example/' + 'x'.repeat(1024 - 'https://remote.example/'.length);
+		const resolvedFile = { id: 'exact-file', name: 'exact.png', comment: null, isSensitive: false };
+		apImageService.resolveImage.mockResolvedValueOnce(resolvedFile);
+
+		await expect(service.updateNote({
+			...update,
+			attachment: [{ type: 'Document', url: exactUrl }],
+		} as never)).resolves.toBeUndefined();
+
+		expect(apImageService.resolveImage).toHaveBeenCalledOnce();
+		expect(noteUpdateService.update).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'remote-user' }),
+			expect.anything(),
+			expect.objectContaining({ files: [resolvedFile] }),
+			false,
+		);
 	});
 });
 

@@ -4,10 +4,12 @@
  */
 
 import { forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
+import * as Bull from 'bullmq';
 import { In } from 'typeorm';
 import * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
 import { DB_MAX_IMAGE_COMMENT_LENGTH, DB_MAX_NOTE_TEXT_LENGTH } from '@/const.js';
+import { exceedsDriveFileUrlLimit } from '@/core/DriveService.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
 import { truncate } from '@/misc/truncate.js';
 import type { PollsRepository, EmojisRepository, NotesRepository, MiMeta } from '@/models/_.js';
@@ -95,7 +97,13 @@ export class ApNoteService {
 		const files: MiDriveFile[] = [];
 		const commentByFileId = new Map<MiDriveFile['id'], string | null>();
 		const sensitiveByFileId = new Map<MiDriveFile['id'], boolean>();
-		for (const attach of toArray(note.attachment)) {
+		const attachments = toArray(note.attachment);
+		for (const attach of attachments) {
+			if (isDocument(attach) && typeof attach.url === 'string' && exceedsDriveFileUrlLimit(attach.url)) {
+				throw new Bull.UnrecoverableError('skip: remote note attachment URL exceeds 1024 characters');
+			}
+		}
+		for (const attach of attachments) {
 			const explicitSensitive = typeof attach.sensitive === 'boolean'
 				? attach.sensitive
 				: typeof note.sensitive === 'boolean'

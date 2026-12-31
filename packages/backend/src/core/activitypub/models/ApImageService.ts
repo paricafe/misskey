@@ -4,13 +4,14 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import * as Bull from 'bullmq';
 import { DI } from '@/di-symbols.js';
 import type { DriveFilesRepository, MiMeta } from '@/models/_.js';
 import type { MiRemoteUser } from '@/models/User.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import { truncate } from '@/misc/truncate.js';
 import { DB_MAX_IMAGE_COMMENT_LENGTH } from '@/const.js';
-import { DriveService } from '@/core/DriveService.js';
+import { DriveService, exceedsDriveFileUrlLimit } from '@/core/DriveService.js';
 import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { checkHttps } from '@/misc/check-https.js';
@@ -56,6 +57,10 @@ export class ApImageService {
 
 		if (!checkHttps(image.url)) {
 			return null;
+		}
+
+		if (exceedsDriveFileUrlLimit(image.url)) {
+			throw new Bull.UnrecoverableError('skip: remote image URL exceeds 1024 characters');
 		}
 
 		this.logger.info(`Creating the Image: ${image.url}`);
