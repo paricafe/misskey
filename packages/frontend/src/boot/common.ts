@@ -49,6 +49,7 @@ import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
 import { launchPlugins, pluginsReady } from '@/plugin.js';
 import { initTelemetry } from '@/telemetry.js';
+import { createVueAppErrorHandler } from '@/utility/api-dialog-error.js';
 
 export async function common(
 	createVue: () => Promise<App<Element>>,
@@ -393,16 +394,7 @@ export async function common(
 	const app = await createVue();
 
 	const prevErrorHandler = app.config.errorHandler;
-	app.config.errorHandler = (err, vm, info) => {
-		const compName = vm?.$options?.__name || vm?.$options?.name || '';
-		const hint = compName && info ? `${compName}:${info}` : (compName || info || undefined);
-		recordUiBoundaryCrash(err, hint);
-		if (prevErrorHandler) {
-			prevErrorHandler(err, vm, info);
-		} else {
-			console.error(err);
-		}
-	};
+	app.config.errorHandler = createVueAppErrorHandler(recordUiBoundaryCrash, prevErrorHandler);
 
 	if (_DEV_) {
 		app.config.performance = true;

@@ -27,7 +27,7 @@ const instance = ref<Misskey.entities.MetaDetailed | null>(Object.keys(cachedIns
 
 fetchInstance().then((res) => {
 	instance.value = res;
-});
+}).catch(() => {});
 
 const headerActions = computed(() => []);
 

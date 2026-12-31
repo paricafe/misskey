@@ -19,6 +19,7 @@ import type { OverloadToUnion } from '@/types/overload-to-union.js';
 import type MkRoleSelectDialog_TypeReferenceOnly from '@/components/MkRoleSelectDialog.vue';
 import type MkEmojiPickerDialog_TypeReferenceOnly from '@/components/MkEmojiPickerDialog.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { isHandledApiDialogBusinessError, markHandledApiDialogBusinessError } from '@/utility/api-dialog-error.js';
 import { prefer } from '@/preferences.js';
 import { i18n } from '@/i18n.js';
 import { getPostForm, loadPostForm, loadUploaderDialog } from '@/utility/interactive-components.js';
@@ -36,6 +37,7 @@ import { focusParent } from '@/utility/focus.js';
 
 export const openingWindowsCount = ref(0);
 
+export { isHandledApiDialogBusinessError };
 export type ApiWithDialogCustomErrors = Record<string, { title?: string; text: string; }>;
 export const apiWithDialog = (<E extends keyof Misskey.Endpoints>(
 	endpoint: E,
@@ -43,7 +45,10 @@ export const apiWithDialog = (<E extends keyof Misskey.Endpoints>(
 	token?: string | null | undefined,
 	customErrors?: ApiWithDialogCustomErrors,
 ) => {
-	const promise = misskeyApi(endpoint, data, token);
+	const promise = misskeyApi(endpoint, data, token).then(undefined, (err) => {
+		markHandledApiDialogBusinessError(err);
+		throw err;
+	});
 	promiseDialog(promise, null, async (err) => {
 		const errCode = typeof err?.code === 'string' ? err.code : '';
 		const errMsg = typeof err?.message === 'string' ? err.message : String(err ?? i18n.ts.somethingHappened);
