@@ -229,6 +229,40 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 	let viewingEventTab = false;
 
 	let prevSnapshot: PakkiSnapshot | undefined;
+	let i18nVersion = 0;
+	let cachedNav: {
+		key: string;
+		primaryIds: readonly string[] | null | undefined;
+		drawerIds: readonly string[] | null | undefined;
+		moreIds: readonly string[] | null | undefined;
+		value: ReturnType<typeof buildNavItems>;
+	} | null = null;
+	let cachedTimelineTabs: {
+		key: string;
+		tabOrder: readonly PakkiTimelineSrc[] | null | undefined;
+		pinnedLists: readonly { id: string; name: string }[];
+		pinnedAntennas: readonly { id: string; name: string }[];
+		pinnedChannels: readonly { id: string; name: string }[];
+		value: PakkiSnapshot['timelineTabs'];
+	} | null = null;
+
+	const sameStringArray = (a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean => {
+		if (Object.is(a, b)) return true;
+		if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+		for (let i = 0; i < a.length; i++) {
+			if (a[i] !== b[i]) return false;
+		}
+		return true;
+	};
+
+	const sameSummaryArray = (a: readonly { id: string; name: string }[], b: readonly { id: string; name: string }[]): boolean => {
+		if (a === b) return true;
+		if (a.length !== b.length) return false;
+		for (let i = 0; i < a.length; i++) {
+			if (a[i]!.id !== b[i]!.id || a[i]!.name !== b[i]!.name) return false;
+		}
+		return true;
+	};
 
 	const createSnapshot = (): PakkiSnapshot => {
 		const account = getAccount();
@@ -250,7 +284,50 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			: resolvePakkiTimelineSrc(rawTl.src);
 		const tlFilter = rawTl.filter;
 		const isTimelineRoute = isTimelineRoutePath(fullPath);
-		const nav = buildNavItems(account);
+		const navPrimaryPref = getPref('pakkiNavPrimaryIds');
+		const navDrawerPref = getPref('pakkiMobileDrawerIds');
+		const navMorePref = getPref('pakkiNavMoreIds');
+		const navKey = account == null
+			? `guest:${i18nVersion}`
+			: [
+				account.id,
+				account.username,
+				account.isAdmin ? 1 : 0,
+				account.isModerator ? 1 : 0,
+				account.policies?.chatAvailability ?? 'unavailable',
+				inst.federation ?? 'all',
+				(account.hasUnreadNotification || (account.unreadNotificationsCount ?? 0) > 0) ? 1 : 0,
+				(account.hasUnreadChatMessages || account.hasUnreadDirectMessages) ? 1 : 0,
+				account.hasPendingReceivedFollowRequest ? 1 : 0,
+				account.hasUnreadAnnouncement ? 1 : 0,
+				i18nVersion,
+			].join('\0');
+		let nav: ReturnType<typeof buildNavItems>;
+		if (
+			cachedNav
+			&& cachedNav.key === navKey
+			&& sameStringArray(cachedNav.primaryIds, navPrimaryPref)
+			&& sameStringArray(cachedNav.drawerIds, navDrawerPref)
+			&& sameStringArray(cachedNav.moreIds, navMorePref)
+		) {
+			nav = cachedNav.value;
+		} else {
+			const built = buildNavItems(account);
+			const stabilized: ReturnType<typeof buildNavItems> = {
+				primary: reuseObjectArray(prevSnapshot?.navPrimary, built.primary),
+				secondary: reuseNavItems(prevSnapshot?.navSecondary, built.secondary),
+				mobileDrawer: reuseNavItems(prevSnapshot?.navMobileDrawer, built.mobileDrawer),
+				hasSecondaryUnread: built.hasSecondaryUnread,
+			};
+			cachedNav = {
+				key: navKey,
+				primaryIds: Array.isArray(navPrimaryPref) ? [...navPrimaryPref] : navPrimaryPref,
+				drawerIds: Array.isArray(navDrawerPref) ? [...navDrawerPref] : navDrawerPref,
+				moreIds: Array.isArray(navMorePref) ? [...navMorePref] : navMorePref,
+				value: stabilized,
+			};
+			nav = stabilized;
+		}
 		const rememberVis = getPref('rememberNoteVisibility');
 		const defaultVis: PakkiNoteVisibility = rememberVis
 			? getStoreVal('visibility')
@@ -261,6 +338,38 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		const pinnedLists = getPref('pinnedUserLists');
 		const pinnedAntennas = getPref('pinnedAntennas');
 		const pinnedChannels = getPref('pinnedChannels');
+		const pinnedListsSummary = account ? pinnedLists.map((list) => ({ id: list.id, name: list.name })) : [];
+		const pinnedAntennasSummary = account ? pinnedAntennas.map((antenna) => ({ id: listOrAntennaSummaryId(antenna), name: antenna.name })) : [];
+		const pinnedChannelsSummary = account ? pinnedChannels.map((channel) => ({ id: channel.id, name: channel.name })) : [];
+		const eventTabKey = visibleEventTab ? `${visibleEventTab.icon ?? ''}` : '';
+		const timelineTabsKey = [
+			account?.id ?? 'guest',
+			(account ? Boolean(account.policies?.ltlAvailable) : Boolean(inst.policies?.ltlAvailable)) ? 1 : 0,
+			(account ? Boolean(account.policies?.gtlAvailable) : Boolean(inst.policies?.gtlAvailable)) ? 1 : 0,
+			eventTabKey,
+			i18nVersion,
+		].join('\0');
+		let timelineTabs: PakkiSnapshot['timelineTabs'];
+		if (
+			cachedTimelineTabs
+			&& cachedTimelineTabs.key === timelineTabsKey
+			&& sameStringArray(cachedTimelineTabs.tabOrder, tabOrder)
+			&& sameSummaryArray(cachedTimelineTabs.pinnedLists, pinnedListsSummary)
+			&& sameSummaryArray(cachedTimelineTabs.pinnedAntennas, pinnedAntennasSummary)
+			&& sameSummaryArray(cachedTimelineTabs.pinnedChannels, pinnedChannelsSummary)
+		) {
+			timelineTabs = cachedTimelineTabs.value;
+		} else {
+			timelineTabs = reuseObjectArray(prevSnapshot?.timelineTabs, buildTimelineTabs(account, tabOrder, visibleEventTab));
+			cachedTimelineTabs = {
+				key: timelineTabsKey,
+				tabOrder: Array.isArray(tabOrder) ? [...tabOrder] : tabOrder,
+				pinnedLists: pinnedListsSummary,
+				pinnedAntennas: pinnedAntennasSummary,
+				pinnedChannels: pinnedChannelsSummary,
+				value: timelineTabs,
+			};
+		}
 
 		const nextUser = reuseRecord(prevSnapshot?.user, account
 			? {
@@ -316,7 +425,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			gtlAvailable: inst.policies?.gtlAvailable,
 			maxNoteTextLength: inst.maxNoteTextLength,
 			timelineSrc,
-			timelineTabs: reuseObjectArray(prevSnapshot?.timelineTabs, buildTimelineTabs(account, tabOrder, visibleEventTab)),
+			timelineTabs,
 			activeEventTab: visibleEventTab,
 			pinnedListIds: reusePrimitiveArray(prevSnapshot?.pinnedListIds, account ? pinnedLists.map((list) => list.id) : []),
 			pinnedAntennaIds: reusePrimitiveArray(prevSnapshot?.pinnedAntennaIds, account ? pinnedAntennas.map((antenna) => listOrAntennaSummaryId(antenna)) : []),
@@ -341,9 +450,9 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			useStickyIcons: getPref('useStickyIcons'),
 			chatSendOnEnter: getPref('chat.sendOnEnter'),
 			chatShowSenderName: getPref('chat.showSenderName'),
-			navPrimary: reuseObjectArray(prevSnapshot?.navPrimary, nav.primary),
-			navSecondary: reuseNavItems(prevSnapshot?.navSecondary, nav.secondary),
-			navMobileDrawer: reuseNavItems(prevSnapshot?.navMobileDrawer, nav.mobileDrawer),
+			navPrimary: nav.primary,
+			navSecondary: nav.secondary,
+			navMobileDrawer: nav.mobileDrawer,
 			hasSecondaryUnread: nav.hasSecondaryUnread,
 			themePreviewMode: isThemePreviewMode(),
 			allowSignup: !inst.disableRegistration,
@@ -426,7 +535,10 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 	const unsubStore = subscribeAnyStore(emitUpdate);
 	const unsubRoute = subscribeRoute(handleRouteChange);
 	const unsubTheme = subscribeThemeRuntime(emitUpdate);
-	const unsubI18n = subscribeI18n(emitUpdate);
+	const unsubI18n = subscribeI18n(() => {
+		i18nVersion += 1;
+		emitUpdate();
+	});
 
 	const handleResize = () => {
 		const nextViewport = resolveViewportMode();

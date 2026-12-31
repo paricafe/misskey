@@ -14,7 +14,7 @@ import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNote, PakkiNoteProvider, PakkiThreadCard } from '../src/note/index.js';
 import { PakkiNotePage } from '../src/pages/note/PakkiNotePage.js';
-import { capturePakkiNote, getPakkiDiscussionPreview } from '../src/ui/pakki-note-motion.js';
+import { PAKKI_NOTE_ENTRY_MAX_DELAY_MS, capturePakkiNote, getPakkiDiscussionPreview } from '../src/ui/pakki-note-motion.js';
 import { PakkiSubNoteContent } from '../src/note/PakkiSubNoteContent.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { PakkiApiRuntime } from '../src/core/api-client.js';
@@ -299,6 +299,136 @@ describe('timeline note handoff', () => {
 		shell.scrollTop = 240;
 		tick();
 		expect(moves[0].el.closest('[data-virtual-item]')?.getAttribute('data-virtual-item')).toBe('original');
+	});
+
+	it('animates a 260ms delayed response when unscrolled', async () => {
+		expect(PAKKI_NOTE_ENTRY_MAX_DELAY_MS).toBe(420);
+		let time = 0;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => time);
+		const unscrolled = setup(false, note, [], undefined, () => {
+			time += 260;
+		});
+		await unscrolled.open();
+		await act(async () => { unscrolled.response.resolve(note); });
+		expect(unscrolled.moves.length).toBeGreaterThan(0);
+	});
+
+	it('aborts a 260ms delayed entry when scrolled during the wait', async () => {
+		let time = 0;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => time);
+		const response = Promise.withResolvers<entities.Note>();
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint: string) => {
+				if (endpoint === 'notes/detail') {
+					return { note: await response.promise, conversation: [], children: [], childrenPreviews: {}, hasChildrenNoteIds: [], clips: [], state: null };
+				}
+				return [];
+			}) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(), connectChannel: vi.fn(), subscribeNote: () => () => {},
+		});
+		const moves: Animation[] = [];
+		vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function () {
+			const animation = Object.assign(new EventTarget(), { cancel: vi.fn() }) as unknown as Animation;
+			moves.push(animation);
+			return animation;
+		});
+		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this.closest('article')) return new DOMRect(0, 120, 360, 140);
+			return new DOMRect(0, 0, 360, 800);
+		});
+		const navigate = (path: string) => {
+			if (path !== '/notes/main') return;
+			window.history.replaceState({ pakkiKey: 'detail' }, '');
+			shell.scrollTop = 0;
+			time += 260;
+			root.render(h(PakkiMfmProvider, { value: { localHost: 'example.com', localUrl: 'https://example.com' } },
+				h(PakkiNoteProvider, { value: { localHost: 'example.com', noteClickToOpen: true, onNavigate: navigate } },
+					h(PakkiShownRouteProvider, { value: { fullPath: '/notes/main', isTimelineRoute: false } },
+						h(PakkiNotePage, { noteId: note.id }),
+					),
+				),
+			));
+		};
+		act(() => root.render(h('div', { 'data-virtual-item': 'original' },
+			h('article', {
+				'data-pakki-profile-note': note.id,
+				onClickCapture: (ev) => {
+					capturePakkiNote(ev, note.id, true);
+					navigate('/notes/main');
+				},
+			}, h('div', { 'data-pakki-note-body': '' }, 'Body')),
+		)));
+		await act(async () => {
+			shell.querySelector('[data-pakki-note-body]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		});
+		shell.scrollTop = 60;
+		await act(async () => { response.resolve(note); });
+		expect(moves).toHaveLength(0);
+		expect(shell.scrollTop).toBe(60);
+	});
+
+	it('aborts a 260ms delayed entry when interrupted by wheel during the wait', async () => {
+		let time = 0;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => time);
+		const response = Promise.withResolvers<entities.Note>();
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint: string) => {
+				if (endpoint === 'notes/detail') {
+					return { note: await response.promise, conversation: [], children: [], childrenPreviews: {}, hasChildrenNoteIds: [], clips: [], state: null };
+				}
+				return [];
+			}) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(), connectChannel: vi.fn(), subscribeNote: () => () => {},
+		});
+		const moves: Animation[] = [];
+		vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function () {
+			const animation = Object.assign(new EventTarget(), { cancel: vi.fn() }) as unknown as Animation;
+			moves.push(animation);
+			return animation;
+		});
+		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this.closest('article')) return new DOMRect(0, 120, 360, 140);
+			return new DOMRect(0, 0, 360, 800);
+		});
+		const navigate = (path: string) => {
+			if (path !== '/notes/main') return;
+			window.history.replaceState({ pakkiKey: 'detail' }, '');
+			shell.scrollTop = 0;
+			time += 260;
+			root.render(h(PakkiMfmProvider, { value: { localHost: 'example.com', localUrl: 'https://example.com' } },
+				h(PakkiNoteProvider, { value: { localHost: 'example.com', noteClickToOpen: true, onNavigate: navigate } },
+					h(PakkiShownRouteProvider, { value: { fullPath: '/notes/main', isTimelineRoute: false } },
+						h(PakkiNotePage, { noteId: note.id }),
+					),
+				),
+			));
+		};
+		act(() => root.render(h('div', { 'data-virtual-item': 'original' },
+			h('article', {
+				'data-pakki-profile-note': note.id,
+				onClickCapture: (ev) => {
+					capturePakkiNote(ev, note.id, true);
+					navigate('/notes/main');
+				},
+			}, h('div', { 'data-pakki-note-body': '' }, 'Body')),
+		)));
+		await act(async () => {
+			shell.querySelector('[data-pakki-note-body]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		});
+		window.dispatchEvent(new Event('wheel'));
+		await act(async () => { response.resolve(note); });
+		expect(moves).toHaveLength(0);
+	});
+
+	it('skips entry animation at or past PAKKI_NOTE_ENTRY_MAX_DELAY_MS', async () => {
+		let time = 0;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => time);
+		const expired = setup(false, note, [], undefined, () => {
+			time += PAKKI_NOTE_ENTRY_MAX_DELAY_MS;
+		});
+		await expired.open();
+		await act(async () => { expired.response.resolve(note); });
+		expect(expired.moves).toHaveLength(0);
 	});
 
 	it('does not animate a delayed response or change where the user scrolled', async () => {

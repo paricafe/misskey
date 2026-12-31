@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { cx, h } from '../shell/h.js';
-import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { usePakkiSnapshotField } from '../core/host-context.js';
 import { isPakkiMobile } from '../core/viewport.js';
 import { computePakkiAnchoredPosition } from '../overlays/overlay-position.js';
 import { acquirePakkiFocusTrap, claimPakkiZIndex, isTopPakkiFocusTrap, lockPakkiBodyScroll } from '../overlays/overlay-stack.js';
@@ -144,8 +144,9 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 	style,
 	ariaLabel,
 }: PakkiSelectProps<T>) {
-	const snapshot = useOptionalPakkiSnapshot();
-	const isMobileViewport = isPakkiMobile(snapshot?.viewport);
+	const viewport = usePakkiSnapshotField('viewport');
+	const animation = usePakkiSnapshotField('animation');
+	const isMobileViewport = isPakkiMobile(viewport);
 	const listId = useId();
 
 	const containerRef = useRef<HTMLDivElement | null>(null);
@@ -157,7 +158,7 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 
 	const [opening, setOpening] = useState(false);
 	const [menuZIndex, setMenuZIndex] = useState<number>(() => claimPakkiZIndex('high'));
-	const visible = useAnchoredPanel(menuRef, containerRef, opening, isMobileViewport && (snapshot?.animation ?? true));
+	const visible = useAnchoredPanel(menuRef, containerRef, opening, isMobileViewport && (animation ?? true));
 
 	const currentText = useMemo(() => findLabel(items, value) ?? placeholder ?? '', [items, placeholder, value]);
 

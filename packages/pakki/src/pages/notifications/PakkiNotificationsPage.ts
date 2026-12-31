@@ -13,7 +13,7 @@ import { connectPakkiChannel, pakkiApi, sendPakkiStream } from '../../core/api-c
 import { isStreamReconnecting, subscribeStreamStatus } from '../../runtime/api.js';
 import { ingestPakkiNotes, visiblePageItems } from '../../core/entity-store.js';
 import { isDirectMessageNote } from '../chat/pakki-chat-route.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
 import { pakkiAlert, pakkiPopupMenu, pakkiWaiting } from '../../overlays/PakkiOverlayHost.js';
@@ -120,13 +120,20 @@ export function PakkiStreamingNotificationsTimeline({
 	className,
 	style,
 }: PakkiStreamingNotificationsTimelineProps) {
-	const snapshot = useOptionalPakkiSnapshot();
+	const uiMode = usePakkiSnapshotField('uiMode');
+	const useGroupedNotifications = usePakkiSnapshotField('useGroupedNotifications');
+	const realtimeModeField = usePakkiSnapshotField('realtimeMode');
+	const enablePullToRefresh = usePakkiSnapshotField('enablePullToRefresh');
+	const enableInfiniteScroll = usePakkiSnapshotField('enableInfiniteScroll');
+	const snapshotUser = usePakkiSnapshotField('user');
+	const animation = usePakkiSnapshotField('animation');
+	const pollingInterval = usePakkiSnapshotField('pollingInterval');
 
-	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
-	const useGrouped = snapshot?.useGroupedNotifications ?? true;
-	const realtimeMode = snapshot?.realtimeMode ?? true;
-	const pullToRefreshEnabled = snapshot?.enablePullToRefresh ?? true;
-	const infiniteScrollEnabled = snapshot?.enableInfiniteScroll ?? true;
+	const isPakkiUi = uiMode ? uiMode === 'pakki' : true;
+	const useGrouped = useGroupedNotifications ?? true;
+	const realtimeMode = realtimeModeField ?? true;
+	const pullToRefreshEnabled = enablePullToRefresh ?? true;
+	const infiniteScrollEnabled = enableInfiniteScroll ?? true;
 
 	const scrollContainerRef = useRef<HTMLElement | null>(null);
 	const isPausingUpdateRef = useRef(false);
@@ -136,12 +143,12 @@ export function PakkiStreamingNotificationsTimeline({
 	excludeTypesRef.current = excludeTypes;
 	const realtimeModeRef = useRef(realtimeMode);
 	realtimeModeRef.current = realtimeMode;
-	const snapshotRef = useRef(snapshot);
-	snapshotRef.current = snapshot;
+	const userRef = useRef(snapshotUser);
+	userRef.current = snapshotUser;
 
 	const endpoint = useGrouped ? 'i/notifications-grouped' : 'i/notifications';
 	const excludeKey = excludeTypes && excludeTypes.length > 0 ? excludeTypes.join(',') : '';
-	const userIdKey = snapshot?.user?.id ?? '';
+	const userIdKey = snapshotUser?.id ?? '';
 	const reloadKey = `${userIdKey}:${excludeKey}`;
 	const reloadKeyRef = useRef(reloadKey);
 	reloadKeyRef.current = reloadKey;
@@ -263,7 +270,7 @@ export function PakkiStreamingNotificationsTimeline({
 	});
 
 	const { rootRef: rootElRef } = usePakkiTimelineMotion(paginator.items,
-		isPakkiUi && !!snapshot?.animation && !paginator.fetching && !paginator.error, true);
+		isPakkiUi && !!animation && !paginator.fetching && !paginator.error, true);
 	paginatorRef.current = paginator;
 
 	const isTop = useCallback((): boolean => {
@@ -310,7 +317,7 @@ export function PakkiStreamingNotificationsTimeline({
 		if (typeof window === 'undefined' || window.document.visibilityState !== 'visible') return;
 		const hasFilter = (excludeTypesRef.current?.length ?? 0) > 0;
 		if (hasFilter) return;
-		const userSnap = snapshotRef.current?.user;
+		const userSnap = userRef.current;
 		const hasUnreadFlag = Boolean(
 			userSnap?.hasUnreadNotification
 			|| (userSnap?.unreadNotificationsCount ?? 0) > 0,
@@ -359,8 +366,8 @@ export function PakkiStreamingNotificationsTimeline({
 		}
 	}, [shouldHoldServerRead]);
 
-	const userHasUnread = snapshot?.user?.hasUnreadNotification ?? false;
-	const userUnreadCount = snapshot?.user?.unreadNotificationsCount ?? 0;
+	const userHasUnread = snapshotUser?.hasUnreadNotification ?? false;
+	const userUnreadCount = snapshotUser?.unreadNotificationsCount ?? 0;
 
 	const recoverNotificationsCatchUp = useCallback(() => {
 		const cur = paginatorRef.current;
@@ -579,7 +586,7 @@ export function PakkiStreamingNotificationsTimeline({
 			reconnectAccountRefreshPendingEpochRef.current = null;
 			suppressDelayedAccountUnreadEpochRef.current = null;
 			if (typeof window === 'undefined') return undefined;
-			const intervalMs = computePollingIntervalMs(snapshot?.pollingInterval);
+			const intervalMs = computePollingIntervalMs(pollingInterval);
 			const timer = window.setInterval(() => {
 				const silent = paginatorRef.current.getSyncError?.() != null;
 				if (shouldHoldServerRead()) {
@@ -674,7 +681,7 @@ export function PakkiStreamingNotificationsTimeline({
 			connection?.off('notificationFlushed', onFlushed);
 			connection?.dispose();
 		};
-	}, [flushNotificationReadAck, hasActiveCatchUpGap, hasNewLiveIdsSince, isTop, markNotificationDisconnectGap, realtimeMode, recoverNotificationsCatchUp, resolveCurrentNewestCursor, shouldHoldServerRead, snapshot?.pollingInterval, snapshotLiveIds]);
+	}, [flushNotificationReadAck, hasActiveCatchUpGap, hasNewLiveIdsSince, isTop, markNotificationDisconnectGap, pollingInterval, realtimeMode, recoverNotificationsCatchUp, resolveCurrentNewestCursor, shouldHoldServerRead, snapshotLiveIds]);
 
 	const handlePullRefresh = useCallback(async () => {
 		const page = paginatorRef.current;
@@ -825,11 +832,13 @@ export function PakkiNotificationsPage({
 	style,
 }: PakkiNotificationsPageProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const fullPath = usePakkiSnapshotField('fullPath');
+	const snapshotUser = usePakkiSnapshotField('user');
+	const enableHorizontalSwipe = usePakkiSnapshotField('enableHorizontalSwipe');
 
 	const searchParams = useMemo(
-		() => resolveSearchParams(query, snapshot?.fullPath),
-		[query, snapshot?.fullPath],
+		() => resolveSearchParams(query, fullPath),
+		[query, fullPath],
 	);
 	const urlTab = parseNotificationsTab(searchParams.get('tab'));
 	const initialFilterTypes = useMemo(() => parseFilterTypes(searchParams), [searchParams]);
@@ -851,7 +860,7 @@ export function PakkiNotificationsPage({
 		includeTypes ? Misskey.notificationTypes.filter((t) => !includeTypes.includes(t)) : null
 	), [includeTypes]);
 
-	const isSignedIn = Boolean(snapshot?.user);
+	const isSignedIn = Boolean(snapshotUser);
 
 	const metadata = useMemo(() => ({
 		title: pakkiI18n.ts.notifications,
@@ -940,7 +949,7 @@ export function PakkiNotificationsPage({
 		onTabChange: isSignedIn ? ((next) => setTab(next as PakkiNotificationsTab)) : undefined,
 		actions: headerActions,
 		swipable: isSignedIn,
-		enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+		enableHorizontalSwipe: enableHorizontalSwipe ?? true,
 		className,
 		style,
 	},

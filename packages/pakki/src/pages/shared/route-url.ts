@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 import { notePage } from '@@/js/note.js';
 import { appendQuery, maybeMakeRelative, parseUrlForDisplay, query, safeURIDecode, tryParseUrl } from '@@/js/url.js';
 import { acct, userName, userPage } from '@@/js/user.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { parsePakkiRouteContext } from '../../core/route-registry.js';
 import { stripQueryAndHash } from '../../shell/layout-rules.js';
 import type { PakkiPageMetadataInput } from '../../core/types.js';
@@ -45,7 +45,8 @@ export function usePakkiPageMetadata(
 	deps?: readonly unknown[],
 ): void {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const instanceName = usePakkiSnapshotField('instanceName');
+	const fullPath = usePakkiSnapshotField('fullPath');
 
 	const depsVersionRef = useRef(0);
 	const prevDepsRef = useRef<readonly unknown[] | undefined>(deps);
@@ -69,8 +70,6 @@ export function usePakkiPageMetadata(
 	const subtitle = metadata?.subtitle;
 	const icon = metadata?.icon;
 	const needWideArea = metadata?.needWideArea;
-	const instanceName = snapshot?.instanceName;
-	const fullPath = snapshot?.fullPath;
 
 	useEffect(() => {
 		const currentMetadata = metadataRef.current;

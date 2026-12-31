@@ -272,6 +272,28 @@ describe('pakki zero-Vue host and bridge', () => {
 		}
 	});
 
+	it('createStandalonePakkiBridge keeps nav and timelineTabs references stable across route changes when inputs are unchanged', () => {
+		const bridge = createStandalonePakkiBridge();
+		try {
+			const before = bridge.getSnapshot();
+			bridge.actions.navigate('/explore', { mode: 'replace' });
+			const afterExplore = bridge.getSnapshot();
+			bridge.actions.navigate('/search', { mode: 'replace' });
+			const afterSearch = bridge.getSnapshot();
+
+			expect(afterExplore.navPrimary).toBe(before.navPrimary);
+			expect(afterExplore.navSecondary).toBe(before.navSecondary);
+			expect(afterExplore.navMobileDrawer).toBe(before.navMobileDrawer);
+			expect(afterExplore.timelineTabs).toBe(before.timelineTabs);
+			expect(afterSearch.navPrimary).toBe(before.navPrimary);
+			expect(afterSearch.navSecondary).toBe(before.navSecondary);
+			expect(afterSearch.navMobileDrawer).toBe(before.navMobileDrawer);
+			expect(afterSearch.timelineTabs).toBe(before.timelineTabs);
+		} finally {
+			bridge.dispose();
+		}
+	});
+
 	it('createStandalonePakkiBridge updates metadata, title, and timeline filters reactively', () => {
 		const bridge = createStandalonePakkiBridge();
 		try {

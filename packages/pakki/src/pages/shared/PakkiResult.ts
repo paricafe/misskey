@@ -4,7 +4,7 @@
  */
 
 import { useState } from 'react';
-import { useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { usePakkiSnapshotSelector } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../shell/h.js';
@@ -31,14 +31,14 @@ export function PakkiResult({
 	className,
 	style,
 }: PakkiResultProps) {
-	const snapshot = useOptionalPakkiSnapshot();
+	const customImageUrl = usePakkiSnapshotSelector((s) => (
+		type === 'empty'
+			? s?.infoImageUrl
+			: type === 'notFound'
+				? s?.notFoundImageUrl
+				: s?.serverErrorImageUrl
+	));
 	const [failedImage, setFailedImage] = useState<string>();
-
-	const customImageUrl = type === 'empty'
-		? snapshot?.infoImageUrl
-		: type === 'notFound'
-			? snapshot?.notFoundImageUrl
-			: snapshot?.serverErrorImageUrl;
 
 	const defaultText = type === 'empty'
 		? pakkiI18n.ts.nothing

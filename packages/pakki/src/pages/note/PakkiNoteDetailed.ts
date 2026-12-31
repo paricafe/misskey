@@ -15,7 +15,7 @@ import {
 	isPakkiNoteDeleted,
 	subscribePakkiNoteDeleted,
 } from '../../core/entity-store.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotSelector } from '../../core/host-context.js';
 import { formatPakkiDateTime } from '../../core/locale-format.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiAcct } from '../../mfm/PakkiAcct.js';
@@ -167,11 +167,10 @@ export function PakkiNoteClipPreview({ clip, onNavigate }: {
 	onNavigate?: (path: string) => void;
 }) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const clipLimit = usePakkiSnapshotSelector((s) => s?.user?.noteEachClipsLimit);
 	const noteCtx = usePakkiNoteContext();
 
 	const clipPath = `/clips/${clip.id}`;
-	const clipLimit = snapshot?.user?.noteEachClipsLimit;
 	const remaining: string | number = clipLimit != null && clip.notesCount != null
 		? clipLimit - clip.notesCount
 		: pakkiI18n.ts.unknown;
@@ -243,7 +242,7 @@ function PakkiNoteDetailedBody({
 	onRetryContext,
 }: Omit<PakkiNoteDetailedProps, 'pluginsReady'>) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const snapshotUserId = usePakkiSnapshotSelector((s) => s?.user?.id);
 	const noteCtx = usePakkiNoteContext();
 	const initialAppear = useMemo(() => getPakkiAppearNote(note), [note]);
 
@@ -322,7 +321,7 @@ function PakkiNoteDetailedBody({
 		activeSeed ? activeSeed.children.filter((c) => !removedWhileLoadingRef.current.has(c.id) && !isPakkiNoteDeleted(c.id)) : null
 	), [activeSeed, removedVersion]);
 
-	const viewerScopeId = snapshot?.user?.id ?? noteCtx?.currentUser?.id ?? 'anon';
+	const viewerScopeId = snapshotUserId ?? noteCtx?.currentUser?.id ?? 'anon';
 	const previewScopeKey = `${viewerScopeId}:${ctrl.appearNote.id}`;
 	const [previewState, setPreviewState] = useState<{
 		scopeKey: string;

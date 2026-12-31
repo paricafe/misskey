@@ -412,21 +412,21 @@
 }
 
 .pageHeaderLower {
-	--height: 40px;
+	--height: 38px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	width: 100%;
 	box-sizing: border-box;
 	height: auto;
-	min-height: calc(var(--height) + 8px);
+	min-height: calc(var(--height) + 6px);
 	border-top: none;
-	padding: 0 10px 8px;
+	padding: 0 10px 6px;
 
 	> .pageHeaderTabs {
 		width: 100%;
 		max-width: 100%;
-		margin: 4px 0;
+		margin: 0;
 		padding: 0;
 		border-radius: var(--pakki-radius-md);
 		corner-shape: var(--pakki-corner);
@@ -434,6 +434,21 @@
 		.tabBtn {
 			padding-inline: clamp(7px, 2.5vw, 12px);
 		}
+	}
+}
+
+@keyframes pageHeaderTabsReveal {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.pageHeaderLower > .pageHeaderTabs {
+		animation: pageHeaderTabsReveal 140ms var(--pakki-ease-out);
 	}
 }
 

@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiStorage } from '../../core/storage.js';
 import { cx, h } from '../../shell/h.js';
@@ -76,7 +76,7 @@ type FeaturedTab = 'notes' | 'polls';
 type UserOrigin = 'local' | 'remote';
 
 function ExploreFeaturedPanel({ subTab, setSubTab }: { subTab: FeaturedTab; setSubTab: (tab: FeaturedTab) => void }) {
-	const snapshot = useOptionalPakkiSnapshot();
+	const enableHorizontalSwipe = usePakkiSnapshotField('enableHorizontalSwipe');
 
 	const notesPaginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: 'notes/featured',
@@ -120,7 +120,7 @@ function ExploreFeaturedPanel({ subTab, setSubTab }: { subTab: FeaturedTab; setS
 		tab: subTab,
 		onTabChange: setSubTab,
 		handoffAtEdges: true,
-		enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+		enableHorizontalSwipe: enableHorizontalSwipe ?? true,
 		className: styles.exploreSwiper,
 	}, h(PakkiNotesTimeline, { paginator: subTab === 'notes' ? notesPaginator : pollsPaginator })),
 	);
@@ -350,8 +350,9 @@ function ExploreUsersRemote({ tag }: { tag?: string }) {
 }
 
 function ExploreUsersPanel({ tag, origin, setOrigin }: { tag?: string; origin: UserOrigin; setOrigin: (tab: UserOrigin) => void }) {
-	const snapshot = useOptionalPakkiSnapshot();
-	const federationEnabled = snapshot?.federation !== 'none';
+	const federation = usePakkiSnapshotField('federation');
+	const enableHorizontalSwipe = usePakkiSnapshotField('enableHorizontalSwipe');
+	const federationEnabled = federation !== 'none';
 
 	const originTabs = useMemo<readonly PakkiTab<UserOrigin>[]>(() => [
 		{ key: 'local', title: pakkiI18n.ts.local },
@@ -376,7 +377,7 @@ function ExploreUsersPanel({ tag, origin, setOrigin }: { tag?: string; origin: U
 		tab: origin,
 		onTabChange: setOrigin,
 		handoffAtEdges: true,
-		enableHorizontalSwipe: federationEnabled && (snapshot?.enableHorizontalSwipe ?? true),
+		enableHorizontalSwipe: federationEnabled && (enableHorizontalSwipe ?? true),
 		className: styles.exploreSwiper,
 	}, origin === 'local' ? h(ExploreUsersLocal, { tag }) : h(ExploreUsersRemote, { tag })),
 	);
@@ -543,9 +544,11 @@ export function PakkiExplorePage({
 	onTabChange,
 }: PakkiExplorePageProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const fullPath = usePakkiSnapshotField('fullPath');
+	const enableHorizontalSwipe = usePakkiSnapshotField('enableHorizontalSwipe');
+	const federation = usePakkiSnapshotField('federation');
 
-	const urlTab = readExploreQueryTab(snapshot?.fullPath);
+	const urlTab = readExploreQueryTab(fullPath);
 	const [subTab, setSubTab] = useState<FeaturedTab>('notes');
 	const [origin, setOrigin] = useState<UserOrigin>('local');
 	const [internalTab, setInternalTab] = useState<PakkiExploreTab>(() => (
@@ -555,16 +558,16 @@ export function PakkiExplorePage({
 	const lastSelfNavigatedPathRef = useRef<string | null>(null);
 
 	useEffect(() => {
-		if (!snapshot?.fullPath) return;
-		if (snapshot.fullPath === lastSelfNavigatedPathRef.current) {
+		if (!fullPath) return;
+		if (fullPath === lastSelfNavigatedPathRef.current) {
 			lastSelfNavigatedPathRef.current = null;
 			return;
 		}
-		const incomingTab = readExploreQueryTab(snapshot.fullPath);
+		const incomingTab = readExploreQueryTab(fullPath);
 		if (incomingTab != null && incomingTab !== internalTab) {
 			setInternalTab(incomingTab);
 		}
-	}, [internalTab, snapshot?.fullPath]);
+	}, [fullPath, internalTab]);
 
 	const activeTab = controlledTab ?? internalTab;
 
@@ -587,17 +590,17 @@ export function PakkiExplorePage({
 		}
 		onTabChange?.(nextTab);
 
-		if (snapshot && stripQueryAndHash(snapshot.fullPath) === '/explore') {
-			const ctx = parsePakkiRouteContext(snapshot.fullPath);
+		if (fullPath && stripQueryAndHash(fullPath) === '/explore') {
+			const ctx = parsePakkiRouteContext(fullPath);
 			const nextQuery = new URLSearchParams(ctx.query);
 			nextQuery.set('tab', nextTab);
 			const nextPath = `/explore?${nextQuery.toString()}`;
-			if (nextPath !== snapshot.fullPath) {
+			if (nextPath !== fullPath) {
 				lastSelfNavigatedPathRef.current = nextPath;
 				bridge?.actions.navigate(nextPath, { mode: 'replace' });
 			}
 		}
-	}, [bridge, controlledTab, onTabChange, snapshot]);
+	}, [bridge, controlledTab, fullPath, onTabChange]);
 
 	return h(PakkiPageWithHeader, {
 		metadata,
@@ -605,13 +608,13 @@ export function PakkiExplorePage({
 		tab: activeTab,
 		actions: [],
 		swipable: true,
-		enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+		enableHorizontalSwipe: enableHorizontalSwipe ?? true,
 		onTabChange: handleTabChange,
 	},
 	activeTab === 'featured'
 		? h(ExploreFeaturedPanel, { subTab, setSubTab })
 		: activeTab === 'users'
-			? h(ExploreUsersPanel, { tag, origin: snapshot?.federation === 'none' ? 'local' : origin, setOrigin })
+			? h(ExploreUsersPanel, { tag, origin: federation === 'none' ? 'local' : origin, setOrigin })
 			: h(ExploreRolesPanel),
 	);
 }

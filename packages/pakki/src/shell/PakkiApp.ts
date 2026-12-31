@@ -175,6 +175,12 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 	const dismissShieldRef = useRef<HTMLDivElement | null>(null);
 	const prevPathRef = useRef(snapshot.fullPath);
 	const lastScrollContainerRef = useRef<HTMLElement | null>(null);
+	const measuredChromeRef = useRef<{ main: HTMLElement | null; top: number; leadHeight: number; bottom: number }>({
+		main: null,
+		top: -1,
+		leadHeight: -1,
+		bottom: -1,
+	});
 	const hoveredPrefetchTargetRef = useRef<HoveredPrefetchTarget | null>(null);
 
 	const handlePrefetchPointerOver = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
@@ -318,14 +324,47 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 		if (!main || !shell || chromeless) return;
 		const bar = main.querySelector<HTMLElement>('[data-pakki-topbar]');
 		const lead = main.querySelector<HTMLElement>('[data-pakki-page-lead]');
-		const measure = () => {
-			const top = bar?.offsetHeight ?? 0;
-			const leadHeight = lead?.offsetHeight ?? 0;
-			const bottom = Number.parseFloat(window.getComputedStyle(main).paddingBottom) || 0;
-			main.style.setProperty('--pakki-topbar-height', top + 'px');
-			main.style.setProperty('--pakki-lead-height', leadHeight + 'px');
-			main.dataset.stickyContainerHeaderHeight = String(top);
-			main.dataset.stickyContainerFooterHeight = String(bottom);
+		const cache = measuredChromeRef.current;
+		if (cache.main !== main) {
+			cache.main = main;
+			cache.top = -1;
+			cache.leadHeight = -1;
+			cache.bottom = -1;
+		}
+		const measure = (entries?: ResizeObserverEntry[]) => {
+			let nextTop: number | undefined;
+			let nextLead: number | undefined;
+			let shellResized = false;
+			if (entries) {
+				for (const entry of entries) {
+					const blockSize = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+					if (entry.target === bar) {
+						nextTop = Math.round(blockSize);
+					} else if (entry.target === lead) {
+						nextLead = Math.round(blockSize);
+					} else if (entry.target === shell) {
+						shellResized = true;
+					}
+				}
+			}
+			const top = nextTop ?? (bar?.offsetHeight ?? 0);
+			const leadHeight = nextLead ?? (lead?.offsetHeight ?? 0);
+			const bottom = (!entries || shellResized || cache.bottom < 0)
+				? (Number.parseFloat(window.getComputedStyle(main).paddingBottom) || 0)
+				: cache.bottom;
+			if (cache.top !== top) {
+				cache.top = top;
+				main.style.setProperty('--pakki-topbar-height', top + 'px');
+				main.dataset.stickyContainerHeaderHeight = String(top);
+			}
+			if (cache.leadHeight !== leadHeight) {
+				cache.leadHeight = leadHeight;
+				main.style.setProperty('--pakki-lead-height', leadHeight + 'px');
+			}
+			if (cache.bottom !== bottom) {
+				cache.bottom = bottom;
+				main.dataset.stickyContainerFooterHeight = String(bottom);
+			}
 		};
 		measure();
 		if (typeof ResizeObserver === 'undefined') return;

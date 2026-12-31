@@ -48,7 +48,7 @@ import {
 	subscribePakkiTimelineCacheInvalidation,
 	visiblePageItems,
 } from '../../core/entity-store.js';
-import { useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { usePakkiSnapshotSelector } from '../../core/host-context.js';
 import { getPakkiSavedScrollAnchorId } from '../../runtime/router.js';
 import {
 	cancelPakkiWarmup,
@@ -639,8 +639,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const historyCacheEnabled = config.historyCache ?? true;
 	const timelineTelemetry = useMemo(() => createTimelineTelemetry(config.endpoint), [config.endpoint, config.reloadKey]);
 	const activeHistoryKeyRef = useRef<string | null>(getExplicitPakkiHistoryKey());
-	const optionalSnapshot = useOptionalPakkiSnapshot();
-	const activeAccountId = optionalSnapshot?.user?.id ?? getAccount()?.id ?? null;
+	const snapshotUserId = usePakkiSnapshotSelector((s) => s?.user?.id);
+	const activeAccountId = snapshotUserId ?? getAccount()?.id ?? null;
 
 	const [autoInitialResume] = useState<PakkiPaginatorSnapshot<T> | undefined>(() => {
 		if (!enabled || config.resume !== undefined || !historyCacheEnabled) return undefined;

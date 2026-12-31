@@ -13,6 +13,8 @@ import { getPakkiScrollContainer } from './shared-gesture-state.js';
 import type { entities } from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
+export const PAKKI_NOTE_ENTRY_MAX_DELAY_MS = 420;
+
 const parts = ['avatar', 'author', 'body', 'line'] as const;
 type Part = typeof parts[number];
 type Boxes = Partial<Record<Part, DOMRect>>;
@@ -337,9 +339,17 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 			abort.abort();
 		};
 	}, [conversationReady, discussion, origin, shouldAnchor]);
-	// A conversation fetch can still insert older ancestors above a nested reply.
 	const nestedRef = useRef(false);
 	nestedRef.current = Boolean(note?.reply?.replyId && !origin?.completeDiscussion);
+	useLayoutEffect(() => {
+		if (!origin || !enabled || !entering.current) return;
+		const abort = new AbortController();
+		onPakkiMotionInterrupt(() => {
+			entering.current = false;
+			abort.abort();
+		}, abort.signal);
+		return () => abort.abort();
+	}, [enabled, origin]);
 	useLayoutEffect(() => {
 		if (origin && pending?.origin === origin) {
 			pending = null;
@@ -350,14 +360,15 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 		if (!article) return;
 		let disposed = false;
 		let cancel: (() => void) | undefined;
-		// Capture live mid-flight geometry before onPakkiMotionInterrupt cancels the entry animation.
 		const onBack = () => {
 			returnToNote(article, origin, animation);
 			cancel?.();
 		};
 		window.addEventListener('pakki:before-history-restore', onBack, true);
 		if (animation && origin.from && entering.current && !nestedRef.current) queueMicrotask(() => {
-			if (disposed || !article.isConnected || performance.now() - origin.time >= 180) return;
+			if (disposed || !entering.current || !article.isConnected || performance.now() - origin.time >= PAKKI_NOTE_ENTRY_MAX_DELAY_MS) return;
+			const shell = article.closest<HTMLElement>('[data-pakki-shell]') ?? getPakkiScrollContainer(article);
+			if (!discussion && (shell?.scrollTop ?? 0) > 2) return;
 			entering.current = false;
 			cancel = moveNote(article, origin.from);
 		});

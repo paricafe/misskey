@@ -23,7 +23,7 @@ import {
 	subscribePakkiNoteDeleted,
 	usePakkiNote,
 } from '../../core/entity-store.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import {
 	getPakkiAppearNote,
@@ -164,7 +164,8 @@ function PakkiNotePageInner({
 	style,
 }: PakkiNotePageProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const animation = usePakkiSnapshotField('animation');
+	const snapshotLocalHost = usePakkiSnapshotField('localHost');
 
 	const resolvedInitialTab = resolvePakkiNoteDetailedTab(initialTab);
 	const [activeTab, setActiveTab] = useState<PakkiNoteDetailedTab>(resolvedInitialTab);
@@ -198,7 +199,7 @@ function PakkiNotePageInner({
 	const storeNote = usePakkiNote(noteId, cacheBlocked ? (fetchedNote ?? undefined) : (fetchedNote ?? preview?.note));
 	const liveNote = cacheBlocked ? fetchedNote : (storeNote ?? fetchedNote);
 	const note = deleted || errorKind != null ? null : liveNote;
-	const pageRef = usePakkiNoteMotion(noteId, note, !mock && !deleted, snapshot?.animation !== false, conversation !== undefined);
+	const pageRef = usePakkiNoteMotion(noteId, note, !mock && !deleted, animation !== false, conversation !== undefined);
 
 	const requestGenRef = useRef(0);
 	const mountedRef = useRef(true);
@@ -426,7 +427,7 @@ function PakkiNotePageInner({
 			const restrictedByServer = (errId != null && SIGNIN_REQUIRED_BY_SERVER_IDS.has(errId)) || errCode === 'CONTENT_RESTRICTED_BY_SERVER';
 			if (restrictedByAuthor || restrictedByServer) {
 				if (!mountedRef.current || gen !== requestGenRef.current) return;
-				const remoteHost = snapshot?.localHost ?? configHost;
+				const remoteHost = snapshotLocalHost ?? configHost;
 				const loginAbort = new AbortController();
 				pleaseLoginAbortRef.current = loginAbort;
 				const loggedIn = await bridge?.actions.openPleaseLogin?.({
@@ -450,7 +451,7 @@ function PakkiNotePageInner({
 				}
 			}
 		}
-	}, [bridge, fetchClipsAndConversation, mock, noteId, preview?.note, resolvedInitialTab, snapshot?.localHost]);
+	}, [bridge, fetchClipsAndConversation, mock, noteId, preview?.note, resolvedInitialTab, snapshotLocalHost]);
 
 	useEffect(() => {
 		void loadNote();

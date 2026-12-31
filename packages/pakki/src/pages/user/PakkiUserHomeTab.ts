@@ -8,7 +8,7 @@ import { host as configHost, url as configUrl } from '@@/js/config.js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../core/runtime.js';
 import { PakkiAcct } from '../../mfm/PakkiAcct.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
@@ -183,7 +183,10 @@ export function PakkiUserHomeTab({
 }: PakkiUserHomeTabProps) {
 	const refreshNotes = useRef<(() => Promise<void>) | null>(null);
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const snapshotUser = usePakkiSnapshotField('user');
+	const snapshotLocalHost = usePakkiSnapshotField('localHost');
+	const snapshotFederation = usePakkiSnapshotField('federation');
+	const snapshotPullToRefresh = usePakkiSnapshotField('enablePullToRefresh');
 	const mfmCtx = usePakkiMfmContext();
 	const noteCtx = usePakkiNoteContext();
 
@@ -198,13 +201,13 @@ export function PakkiUserHomeTab({
 		}
 	}, [user.pinnedNotes]);
 
-	const viewer = resolvePakkiUserViewer(snapshot, noteCtx);
+	const viewer = resolvePakkiUserViewer(snapshotUser, noteCtx);
 	const isSelf = isViewerMatchingPakkiUser(user, viewer);
-	const isSignedIn = Boolean(snapshot?.user ?? noteCtx?.currentUser);
+	const isSignedIn = Boolean(snapshotUser ?? noteCtx?.currentUser);
 	const isModeratorViewer = Boolean(viewer?.isModerator || viewer?.isAdmin);
 	const isDeleted = isPakkiUserDeleted(user);
 	const isSystemAccount = user.host == null && user.username.includes('.');
-	const localHost = snapshot?.localHost ?? mfmCtx?.localHost ?? noteCtx?.localHost ?? configHost;
+	const localHost = snapshotLocalHost ?? mfmCtx?.localHost ?? noteCtx?.localHost ?? configHost;
 
 	const pane = usePakkiUserPane(disableNotes);
 	const confettiTriggeredUserIdRef = useRef<string | null>(null);
@@ -349,8 +352,8 @@ export function PakkiUserHomeTab({
 
 	const canMessage = canPakkiDirectMessageUser(
 		user,
-		snapshot?.user ?? (noteCtx?.currentUser ? { id: noteCtx.currentUser.id, chatAvailable: true } : null),
-		snapshot?.federation,
+		snapshotUser ?? (noteCtx?.currentUser ? { id: noteCtx.currentUser.id, chatAvailable: true } : null),
+		snapshotFederation,
 	);
 	const headerAction = viewer?.id === user.id ? 'editProfile' : canMessage ? 'chat' : undefined;
 
@@ -767,7 +770,7 @@ export function PakkiUserHomeTab({
 	),
 	);
 
-	if (snapshot?.enablePullToRefresh && onRefresh) {
+	if (snapshotPullToRefresh && onRefresh) {
 		return h(PakkiPullToRefresh, {
 			refresher: async () => { await Promise.all([onRefresh(), refreshNotes.current?.()]); },
 		}, body);

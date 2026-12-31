@@ -5,7 +5,7 @@
 
 import { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
 import { Fragment, cx, h } from '../shell/h.js';
-import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { usePakkiSnapshotField } from '../core/host-context.js';
 import { PakkiStickyContainer } from './PakkiStickyContainer.js';
 import { PakkiPageHeader } from './PakkiPageHeader.js';
 import { PakkiTabs } from './PakkiTabs.js';
@@ -85,15 +85,15 @@ export const PakkiPageWithHeader = forwardRef<PakkiPageWithHeaderHandle, PakkiPa
 	ref,
 ) => {
 	const rootRef = useRef<HTMLDivElement | null>(null);
-	const snapshot = useOptionalPakkiSnapshot();
+	const animation = usePakkiSnapshotField('animation');
 
 	const scrollToTop = useCallback(() => {
 		if (!rootRef.current) return;
 		scrollPakkiInContainer(rootRef.current, {
 			top: 0,
-			behavior: snapshot?.animation ? 'smooth' : 'instant',
+			behavior: animation ? 'smooth' : 'instant',
 		});
-	}, [snapshot?.animation]);
+	}, [animation]);
 
 	useImperativeHandle(ref, () => ({
 		scrollToTop,

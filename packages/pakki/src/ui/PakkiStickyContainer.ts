@@ -52,16 +52,31 @@ export function PakkiStickyContainer({
 	const [headerHeight, setHeaderHeight] = useState(0);
 	const [footerHeight, setFooterHeight] = useState(0);
 
-	const measure = useCallback(() => {
-		const nextHeader = headerRef.current ? headerRef.current.offsetHeight : 0;
-		const nextFooter = footerRef.current ? footerRef.current.offsetHeight : 0;
-		setHeaderHeight(nextHeader);
-		setFooterHeight(nextFooter);
+	const hasHeader = header != null;
+	const hasFooter = footer != null;
+
+	const measure = useCallback((entries?: ResizeObserverEntry[]) => {
+		let nextHeader: number | undefined;
+		let nextFooter: number | undefined;
+		if (entries) {
+			for (const entry of entries) {
+				const blockSize = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+				if (entry.target === headerRef.current) {
+					nextHeader = Math.round(blockSize);
+				} else if (entry.target === footerRef.current) {
+					nextFooter = Math.round(blockSize);
+				}
+			}
+		}
+		const resolvedHeader = nextHeader ?? (headerRef.current ? headerRef.current.offsetHeight : 0);
+		const resolvedFooter = nextFooter ?? (footerRef.current ? footerRef.current.offsetHeight : 0);
+		setHeaderHeight((prev) => (prev === resolvedHeader ? prev : resolvedHeader));
+		setFooterHeight((prev) => (prev === resolvedFooter ? prev : resolvedFooter));
 	}, []);
 
 	useLayoutEffect(() => {
 		measure();
-	}, [header, footer, measure]);
+	}, [hasHeader, hasFooter, measure]);
 
 	useEffect(() => {
 		if (typeof window.ResizeObserver !== 'function') return;

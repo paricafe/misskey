@@ -5,7 +5,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from '../shell/h.js';
-import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../core/host-context.js';
 import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { isPakkiPeerRoute } from '../shell/layout-rules.js';
@@ -73,11 +73,16 @@ export function PakkiPageHeader<K extends string = string>({
 	style,
 }: PakkiPageHeaderProps<K>) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const viewport = usePakkiSnapshotField('viewport');
+	const user = usePakkiSnapshotField('user');
+	const useStaticAvatars = usePakkiSnapshotField('useStaticAvatars');
+	const animation = usePakkiSnapshotField('animation');
 	const shownRoute = useOptionalPakkiShownRoute();
+	const hasExplicitPath = currentPath !== undefined || shownRoute?.fullPath !== undefined;
+	const fallbackFullPath = usePakkiSnapshotSelector((snap) => (hasExplicitPath ? undefined : snap?.fullPath));
 	const rootRef = useRef<HTMLDivElement | null>(null);
 
-	const isMobileViewport = isPakkiMobile(snapshot?.viewport);
+	const isMobileViewport = isPakkiMobile(viewport);
 	const [narrow, setNarrow] = useState(isMobileViewport);
 
 	useLayoutEffect(() => {
@@ -85,11 +90,17 @@ export function PakkiPageHeader<K extends string = string>({
 		const parent = el?.parentElement;
 		if (!el || !parent || typeof window.ResizeObserver !== 'function') return;
 
-		const updateNarrow = () => {
-			if (!window.document.body.contains(el)) return;
-			if (parent.offsetWidth > 0) {
-				setNarrow(parent.offsetWidth < 500);
+		const applyWidth = (width: number) => {
+			if (width > 0) {
+				const next = width < 500;
+				setNarrow((prev) => (prev === next ? prev : next));
 			}
+		};
+		const updateNarrow = (entries?: ResizeObserverEntry[]) => {
+			if (!window.document.body.contains(el)) return;
+			const entry = entries?.[0];
+			const observedWidth = entry?.contentBoxSize?.[0]?.inlineSize ?? entry?.contentRect.width;
+			applyWidth(observedWidth !== undefined ? observedWidth : parent.offsetWidth);
 		};
 		updateNarrow();
 
@@ -105,17 +116,17 @@ export function PakkiPageHeader<K extends string = string>({
 	);
 
 	const showHeader = !effectiveHideTitle || tabs.length > 0 || (actions != null && actions.length > 0);
-	const resolvedPath = currentPath ?? shownRoute?.fullPath ?? snapshot?.fullPath ?? '/';
+	const resolvedPath = currentPath ?? shownRoute?.fullPath ?? fallbackFullPath ?? '/';
 	const normalizedPath = resolvedPath.split('?')[0]?.split('#')[0] ?? '/';
-	const isSignedIn = Boolean(snapshot?.user);
-	const chatAvailable = Boolean(snapshot?.user?.chatAvailable);
+	const isSignedIn = Boolean(user);
+	const chatAvailable = Boolean(user?.chatAvailable);
 	const isRootPath = normalizedPath === '/' || normalizedPath === '' || normalizedPath === '/timeline';
 
 	const showMobileDrawerTrigger = Boolean(
 		!thin
 		&& isMobileViewport
 		&& !isRootPath
-		&& isPakkiPeerRoute(resolvedPath, isSignedIn, chatAvailable, snapshot?.user?.username),
+		&& isPakkiPeerRoute(resolvedPath, isSignedIn, chatAvailable, user?.username),
 	);
 
 	const showBack = Boolean(
@@ -137,9 +148,9 @@ export function PakkiPageHeader<K extends string = string>({
 		const el = rootRef.current;
 		if (!el) return;
 		scrollPakkiToTop(el, {
-			behavior: snapshot?.animation ? 'smooth' : 'instant',
+			behavior: animation ? 'smooth' : 'instant',
 		});
-	}, [snapshot?.animation]);
+	}, [animation]);
 
 	const handleBackClick = useCallback(() => {
 		if (onBack) {
@@ -179,11 +190,11 @@ export function PakkiPageHeader<K extends string = string>({
 		'data-pakki-drawer-trigger': 'true',
 		onClick: handleMobileDrawerClick,
 	},
-	snapshot?.user
+	user
 		? h('img', {
 			className: styles.pageHeaderMobileAvatarImg,
-			src: resolvePakkiStaticAvatarUrl(snapshot.user.avatarUrl, Boolean(snapshot.useStaticAvatars), bridge?.actions.getStaticImageUrl) ?? snapshot.user.avatarUrl,
-			alt: snapshot.user.name ?? snapshot.user.username,
+			src: resolvePakkiStaticAvatarUrl(user.avatarUrl, Boolean(useStaticAvatars), bridge?.actions.getStaticImageUrl) ?? user.avatarUrl,
+			alt: user.name ?? user.username,
 		})
 		: h('i', { className: 'ti ti-menu-2' }),
 	),
@@ -195,12 +206,12 @@ export function PakkiPageHeader<K extends string = string>({
 		title: pakkiI18n.ts.goBack,
 		onClick: handleBackClick,
 	}, h('i', { className: 'ti ti-arrow-left' })),
-	!thin && (narrow || isMobileViewport) && displayMyAvatar && snapshot?.user && h('button', {
+	!thin && (narrow || isMobileViewport) && displayMyAvatar && user && h('button', {
 		type: 'button',
 		className: cx('_button', styles.pageHeaderUserAvatarBtn),
 		onClick: (ev: MouseEvent<HTMLButtonElement>) => onOpenAccountMenu?.(ev.currentTarget),
 	}, h(PakkiAvatar, {
-		user: snapshot.user,
+		user,
 		className: styles.pageHeaderUserAvatarImg,
 	})),
 	metadata && !effectiveHideTitle && h('div', {

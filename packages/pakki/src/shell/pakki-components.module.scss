@@ -9,7 +9,7 @@
 	position: sticky;
 	top: 0;
 	z-index: 30;
-	padding: 10px 0 8px;
+	padding: 5px 0;
 	overflow-anchor: none;
 	border-bottom: none;
 
@@ -32,7 +32,7 @@
 	&[data-pakki-mobile-topbar='true'] {
 		box-sizing: border-box;
 		height: var(--pakki-mobile-topbar-height);
-		padding: 6px var(--pakki-page-inline-gutter);
+		padding: 4px var(--pakki-page-inline-gutter);
 		background: var(--MI_THEME-bg);
 	}
 }

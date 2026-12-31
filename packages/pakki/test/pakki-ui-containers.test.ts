@@ -4,13 +4,22 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement, createRef } from 'react';
+import { act, createElement, createRef, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
 	PakkiHostProvider,
+	PakkiShownRouteProvider,
+	resetPakkiApiRuntime,
+	setPakkiApiRuntime,
 	setPakkiI18n,
 	setPakkiMotionEnabledGetter,
 } from '../src/index.js';
+import { PakkiMfmProvider } from '../src/mfm/index.js';
+import { PakkiNoteProvider } from '../src/note/index.js';
+import { PakkiExplorePage } from '../src/pages/discovery/PakkiExplorePage.js';
+import { PakkiNotePage } from '../src/pages/note/PakkiNotePage.js';
+import { PakkiNotificationsPage } from '../src/pages/notifications/PakkiNotificationsPage.js';
+import { PakkiUserPage } from '../src/pages/user/PakkiUserPage.js';
 import {
 	PakkiAvatar,
 	PakkiPageHeader,
@@ -28,6 +37,7 @@ import {
 } from '../src/ui/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { Root } from 'react-dom/client';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
 import type {
 	PakkiBridge,
 	PakkiBridgeActions,
@@ -1499,6 +1509,206 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 			}
 		} finally {
 			window.ResizeObserver = OriginalResizeObserver;
+		}
+	});
+});
+
+describe('Fine-grained snapshot subscriptions', () => {
+	it('skips re-renders of PakkiPageHeader, PakkiExplorePage, PakkiNotePage, and PakkiNotificationsPage on unrelated snapshot changes', async () => {
+		installContainerI18n();
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint: string) => {
+				if (endpoint === 'notes/detail') {
+					return {
+						note: {
+							id: 'n-snap-1',
+							createdAt: '2026-04-01T12:00:00.000Z',
+							userId: 'u-1',
+							user: {
+								id: 'u-1',
+								username: 'alice',
+								name: 'Alice',
+								host: null,
+								avatarUrl: '/alice.png',
+								avatarBlurhash: null,
+								avatarDecorations: [],
+								emojis: {},
+								onlineStatus: 'online',
+							},
+							text: 'Snapshot note',
+							cw: null,
+							visibility: 'public',
+							localOnly: false,
+							reactionAcceptance: null,
+							renoteCount: 0,
+							repliesCount: 0,
+							reactionCount: 0,
+							reactions: {},
+							reactionEmojis: {},
+							emojis: {},
+							fileIds: [],
+							files: [],
+							replyId: null,
+							renoteId: null,
+						},
+						conversation: [],
+						children: [],
+						childrenPreviews: {},
+						hasChildrenNoteIds: [],
+						clips: [],
+						state: null,
+					};
+				}
+				if (endpoint === 'users/detail') {
+					return {
+						user: {
+							id: 'u-1',
+							username: 'alice',
+							name: 'Alice',
+							host: null,
+							avatarUrl: '/alice.png',
+							avatarBlurhash: null,
+							avatarDecorations: [],
+							emojis: {},
+							onlineStatus: 'online',
+							bannerUrl: null,
+							bannerBlurhash: null,
+							isLocked: false,
+							isSilenced: false,
+							isSuspended: false,
+							description: null,
+							fields: [],
+							verifiedLinks: [],
+							followersCount: 0,
+							followingCount: 0,
+							notesCount: 0,
+							pinnedNoteIds: [],
+							pinnedNotes: [],
+							publicReactions: true,
+							followingVisibility: 'public',
+							followersVisibility: 'public',
+							chatScope: 'everyone',
+							canChat: true,
+							roles: [],
+							createdAt: '2024-01-01T00:00:00.000Z',
+						},
+						notes: [],
+						mediaNotes: null,
+						featuredNotes: null,
+					};
+				}
+				return [];
+			}) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: vi.fn(() => ({ id: 'ch', dispose: vi.fn(), on: vi.fn(), off: vi.fn(), send: vi.fn() })),
+			subscribeNote: vi.fn(() => () => {}),
+		});
+
+		const base = makeContainerBridge().bridge.getSnapshot();
+		let current = base;
+		const listeners = new Set<() => void>();
+		const bridge: PakkiBridge = {
+			subscribe: (cb) => {
+				listeners.add(cb);
+				return () => listeners.delete(cb);
+			},
+			getSnapshot: () => current,
+			actions: {
+				navigate: vi.fn(),
+				goBack: vi.fn(),
+				setPageMetadata: vi.fn(),
+				subscribeGlobalEvent: vi.fn(() => () => {}),
+			} as unknown as PakkiBridgeActions,
+			dispose: vi.fn(),
+		};
+		const emit = (patch: Partial<PakkiSnapshot>) => {
+			current = { ...current, ...patch };
+			act(() => {
+				for (const listener of [...listeners]) listener();
+			});
+		};
+
+		const targets: Array<{ id: string; path: string; node: React.ReactElement }> = [
+			{
+				id: 'header',
+				path: '/explore',
+				node: createElement(PakkiPageHeader, { metadata: { title: 'Explore', icon: 'ti ti-hash' } }),
+			},
+			{
+				id: 'explore',
+				path: '/explore',
+				node: createElement(PakkiExplorePage, {}),
+			},
+			{
+				id: 'note',
+				path: '/notes/n-snap-1',
+				node: createElement(PakkiMfmProvider, { value: { localHost: 'example.com', localUrl: 'https://example.com' } },
+					createElement(PakkiNoteProvider, { value: { localHost: 'example.com', enableUrlPreview: false } },
+						createElement(PakkiNotePage, { noteId: 'n-snap-1' }),
+					),
+				),
+			},
+			{
+				id: 'notifications',
+				path: '/my/notifications',
+				node: createElement(PakkiNotificationsPage, {}),
+			},
+			{
+				id: 'user',
+				path: '/@alice',
+				node: createElement(PakkiMfmProvider, { value: { localHost: 'example.com', localUrl: 'https://example.com' } },
+					createElement(PakkiNoteProvider, { value: { localHost: 'example.com', enableUrlPreview: false } },
+						createElement(PakkiUserPage, { acct: 'alice' }),
+					),
+				),
+			},
+		];
+
+		try {
+			for (const target of targets) {
+				let commits = 0;
+				mount(
+					createElement(PakkiHostProvider, { bridge },
+						createElement(PakkiShownRouteProvider, { value: { fullPath: target.path, isTimelineRoute: false } },
+							createElement(Profiler, {
+								id: target.id,
+								onRender: () => { commits += 1; },
+							}, target.node),
+						),
+					),
+				);
+				await act(async () => {
+					for (let i = 0; i < 6; i += 1) await Promise.resolve();
+				});
+				const before = commits;
+				emit({
+					darkMode: !current.darkMode,
+					timelineFilter: {
+						...current.timelineFilter,
+						withRenotes: !current.timelineFilter.withRenotes,
+					},
+				});
+				expect(commits, `${target.id} should ignore unrelated snapshot changes`).toBe(before);
+
+				if (target.id === 'header') {
+					emit({ viewport: current.viewport === 'desktop' ? 'mobile' : 'desktop' });
+					expect(commits).toBeGreaterThan(before);
+				} else if (target.id === 'note') {
+					emit({ animation: !current.animation });
+					expect(commits).toBeGreaterThan(before);
+				} else if (target.id === 'explore') {
+					emit({ federation: current.federation === 'all' ? 'none' : 'all' });
+					expect(commits).toBeGreaterThan(before);
+				} else if (target.id === 'notifications') {
+					emit({ useGroupedNotifications: !current.useGroupedNotifications });
+					expect(commits).toBeGreaterThan(before);
+				} else if (target.id === 'user') {
+					emit({ devMode: !current.devMode });
+					expect(commits).toBeGreaterThan(before);
+				}
+			}
+		} finally {
+			resetPakkiApiRuntime();
 		}
 	});
 });
