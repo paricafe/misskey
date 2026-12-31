@@ -139,35 +139,62 @@ export function PakkiSignupDialog({
 	);
 }
 
-export function pakkiOpenSigninDialog(props: Omit<PakkiSigninDialogProps, 'onClosed'> = {}): Promise<
+export function pakkiOpenSigninDialog(props: Omit<PakkiSigninDialogProps, 'onClosed'> & { signal?: AbortSignal } = {}): Promise<
 	(Misskey.entities.SigninFlowResponse & { finished: true }) | null
 > {
+	const { signal, ...dialogProps } = props;
+	if (signal?.aborted) {
+		return Promise.resolve(null);
+	}
 	return new Promise((resolve) => {
 		let settled = false;
-		mountPakkiOverlay((dispose) => h(PakkiSigninDialog, {
-			...props,
-			onDone: async (res) => {
-				if (!settled) {
-					settled = true;
-					await props.onDone?.(res);
-					resolve(res);
-				}
-			},
-			onCanceled: () => {
-				if (!settled) {
-					settled = true;
-					props.onCanceled?.();
-					resolve(null);
-				}
-			},
-			onClosed: () => {
-				if (!settled) {
-					settled = true;
-					resolve(null);
-				}
-				dispose();
-			},
-		}));
+		let disposeOverlay: (() => void) | null = null;
+		const cleanup = () => {
+			signal?.removeEventListener('abort', onAbort);
+		};
+		const onAbort = () => {
+			if (!settled) {
+				settled = true;
+				cleanup();
+				disposeOverlay?.();
+				resolve(null);
+			}
+		};
+		signal?.addEventListener('abort', onAbort, { once: true });
+		mountPakkiOverlay((dispose) => {
+			disposeOverlay = dispose;
+			if (signal?.aborted) {
+				onAbort();
+				return null;
+			}
+			return h(PakkiSigninDialog, {
+				...dialogProps,
+				onDone: async (res) => {
+					if (!settled) {
+						settled = true;
+						cleanup();
+						await dialogProps.onDone?.(res);
+						resolve(res);
+					}
+				},
+				onCanceled: () => {
+					if (!settled) {
+						settled = true;
+						cleanup();
+						dialogProps.onCanceled?.();
+						resolve(null);
+					}
+				},
+				onClosed: () => {
+					if (!settled) {
+						settled = true;
+						cleanup();
+						resolve(null);
+					}
+					dispose();
+				},
+			});
+		});
 	});
 }
 
@@ -209,8 +236,10 @@ export function usePakkiPleaseLogin() {
 	return useCallback(async (opts: {
 		path?: string;
 		message?: string;
+		signal?: AbortSignal;
 		openOnRemote?: PakkiOpenOnRemoteOptions;
 	} = {}): Promise<boolean> => {
+		if (opts.signal?.aborted) return false;
 		if (snapshot?.user != null) return true;
 		if (bridge?.actions.openPleaseLogin) {
 			return await bridge.actions.openPleaseLogin(opts);
@@ -219,6 +248,7 @@ export function usePakkiPleaseLogin() {
 		const openOnRemote = canRemote ? opts.openOnRemote : undefined;
 		await pakkiOpenSigninDialog({
 			autoSet: true,
+			signal: opts.signal,
 			message: opts.message ?? (openOnRemote ? pakkiI18n.ts.signinOrContinueOnRemote : pakkiI18n.ts.signinRequired),
 			openOnRemote,
 			onCanceled: () => {

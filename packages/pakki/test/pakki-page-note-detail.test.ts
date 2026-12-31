@@ -30,6 +30,7 @@ import {
 	PakkiNoteDetailed,
 	PakkiNotePage,
 } from '../src/pages/note/index.js';
+import { pakkiOpenSigninDialog } from '../src/overlays/PakkiAuthDialogs.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { PakkiNoteContextValue } from '../src/note/index.js';
 import type { PakkiMfmContextValue } from '../src/mfm/index.js';
@@ -132,7 +133,7 @@ function makeTestBridge(snapshotOverrides: Partial<PakkiSnapshot> = {}, actionOv
 
 	const navigate = vi.fn();
 	const setPageMetadata = vi.fn((_meta: PakkiPageMetadataInput | null) => {});
-	const openPleaseLogin = vi.fn(async () => false);
+	const openPleaseLogin = vi.fn<NonNullable<PakkiBridgeActions['openPleaseLogin']>>(async () => false);
 	const subscribeGlobalEvent = vi.fn(<K extends keyof PakkiGlobalEventMap>(
 		event: K,
 		listener: (payload: PakkiGlobalEventMap[K]) => void,
@@ -641,6 +642,55 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		});
 		await flushAsync();
 		expect(el2.textContent).toContain('Recovered via retry');
+	});
+
+	it('aborts openPleaseLogin and cancels delayed signin dialog when navigating back before auth resolves', async () => {
+		let capturedSignal: AbortSignal | undefined;
+		let resolveLogin!: (val: boolean) => void;
+		installRuntimeMock((endpoint) => {
+			if (endpoint === 'notes/detail') {
+				throw Object.assign(new Error('signin required by author'), { id: '3a8d5f24-9c61-4b7e-8d42-6f1a9c3e5b74' });
+			}
+			return [];
+		});
+		const tb = makeTestBridge();
+		tb.openPleaseLogin.mockImplementationOnce(async (opts) => {
+			capturedSignal = opts?.signal;
+			return new Promise<boolean>((resolve) => {
+				resolveLogin = resolve;
+			});
+		});
+
+		mount(withProviders(createElement(PakkiNotePage, { noteId: 'n-back-auth' }), { bridge: tb.bridge }));
+		await flushAsync();
+		expect(tb.openPleaseLogin).toHaveBeenCalledTimes(1);
+		expect(capturedSignal?.aborted).toBe(false);
+
+		const root = roots.pop()!;
+		act(() => {
+			root.unmount();
+		});
+		expect(capturedSignal?.aborted).toBe(true);
+
+		resolveLogin(true);
+		await flushAsync();
+
+		mount(createElement(PakkiOverlayHost));
+		const onCanceled = vi.fn();
+		const dialogAbort = new AbortController();
+		const dialogPromise = pakkiOpenSigninDialog({
+			onCanceled,
+			signal: dialogAbort.signal,
+		});
+		await flushAsync();
+		dialogAbort.abort();
+		expect(await dialogPromise).toBeNull();
+		expect(onCanceled).not.toHaveBeenCalled();
+
+		const preAborted = new AbortController();
+		preAborted.abort();
+		expect(await pakkiOpenSigninDialog({ onCanceled, signal: preAborted.signal })).toBeNull();
+		expect(onCanceled).not.toHaveBeenCalled();
 	});
 
 	it('renders detailed chrome, CW toggle, renote header, soft mute, deleted states, and subscribes with forceNoteCapture', async () => {

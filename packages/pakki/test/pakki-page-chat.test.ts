@@ -9,7 +9,9 @@ import { act, createElement, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PakkiVirtualList } from '../src/ui/PakkiVirtualList.js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import { clearPakkiEntityStore } from '../src/core/entity-store.js';
+import { clearPakkiEntityStore, invalidatePakkiTimelineCache } from '../src/core/entity-store.js';
+import { setAccount } from '../src/runtime/session.js';
+import type { AccountWithToken } from '../src/runtime/session.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { matchPakkiReactRoute } from '../src/core/route-registry.js';
@@ -38,6 +40,7 @@ import {
 	stripLeadingDirectMentions,
 	writeChatDraft,
 } from '../src/pages/chat/index.js';
+import { clearPakkiChatListPeerSwrCache, getPakkiChatListPeerSwrEntryCount } from '../src/pages/chat/PakkiChatListPage.js';
 import {
 	applyChatReactionUpdate,
 	beginFederatedDmReadAll,
@@ -2408,6 +2411,92 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			expect(mountCounts.get('dm-33')).toBe(1);
 		} finally {
 			styleEl.remove();
+		}
+	});
+
+	it('renders /chat list from peer SWR snapshot in 0ms, revalidates silently, and purges on invalidation and account switch', async () => {
+		clearPakkiChatListPeerSwrCache();
+		setAccount({ id: 'me-1', username: 'viewer', token: 'tok-me' } as AccountWithToken);
+		let historyCalls = 0;
+		let resolveHistory!: (items: unknown[]) => void;
+		const peer = makeUserLite({ id: 'u-swr-peer', username: 'peer_swr', name: 'Peer SWR' });
+		makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'chat/history' && params?.room === false) {
+				historyCalls += 1;
+				if (historyCalls === 1) {
+					return [{
+						id: 'cm-swr-1',
+						createdAt: '2026-12-28T10:00:00.000Z',
+						fromUserId: peer.id,
+						fromUser: peer,
+						toUserId: 'me-1',
+						toUser: makeUserLite({ id: 'me-1', username: 'viewer', name: 'Viewer' }),
+						toRoomId: null,
+						toRoom: null,
+						text: 'Cached hello',
+						fileId: null,
+						file: null,
+						isRead: true,
+						reactions: [],
+					}];
+				}
+				return new Promise((resolve) => {
+					resolveHistory = resolve;
+				});
+			}
+			if (endpoint === 'chat/history' && params?.room === true) return [];
+			if (endpoint === 'chat/rooms/invitations/inbox') return [];
+			if (endpoint === 'notes/direct-messages') return [];
+			return [];
+		});
+		const { bridge } = makeTestBridge();
+		try {
+			const c1 = mount(withProviders(createElement(PakkiChatListPage), bridge));
+			await flushMicrotasks(4);
+			expect(c1.textContent).toContain('Cached hello');
+			expect(getPakkiChatListPeerSwrEntryCount()).toBe(1);
+			act(() => {
+				roots.pop()!.unmount();
+			});
+
+			const c2 = mount(withProviders(createElement(PakkiChatListPage), bridge));
+			expect(c2.textContent).toContain('Cached hello');
+			await act(async () => {
+				resolveHistory([{
+					id: 'cm-swr-2',
+					createdAt: '2026-12-28T10:05:00.000Z',
+					fromUserId: peer.id,
+					fromUser: peer,
+					toUserId: 'me-1',
+					toUser: makeUserLite({ id: 'me-1', username: 'viewer', name: 'Viewer' }),
+					toRoomId: null,
+					toRoom: null,
+					text: 'Fresh hello',
+					fileId: null,
+					file: null,
+					isRead: true,
+					reactions: [],
+				}]);
+			});
+			await flushMicrotasks(4);
+			expect(c2.textContent).toContain('Fresh hello');
+
+			invalidatePakkiTimelineCache();
+			expect(getPakkiChatListPeerSwrEntryCount()).toBe(0);
+
+			act(() => {
+				roots.pop()!.unmount();
+			});
+			historyCalls = 0;
+			mount(withProviders(createElement(PakkiChatListPage), bridge));
+			await flushMicrotasks(4);
+			expect(getPakkiChatListPeerSwrEntryCount()).toBe(1);
+
+			setAccount({ id: 'u-other', username: 'other', token: 'tok-other' } as AccountWithToken);
+			expect(getPakkiChatListPeerSwrEntryCount()).toBe(0);
+		} finally {
+			clearPakkiChatListPeerSwrCache();
+			setAccount(null);
 		}
 	});
 });

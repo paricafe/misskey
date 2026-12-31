@@ -219,6 +219,7 @@ export function PakkiStreamingNotificationsTimeline({
 
 	const shouldHoldServerRead = useCallback((): boolean => (
 		(paginatorRef.current?.resumedFromHistory && !didResumeCatchUpRef.current)
+		|| Boolean(paginatorRef.current?.getRevalidating ? paginatorRef.current.getRevalidating() : paginatorRef.current?.revalidating)
 		|| resumeCatchUpPendingRef.current
 		|| reconnectCatchUpPendingRef.current
 		|| emptyReconnectGapRef.current
@@ -229,6 +230,7 @@ export function PakkiStreamingNotificationsTimeline({
 	const paginator = usePakkiPaginator<Misskey.entities.Notification>({
 		endpoint,
 		initialLimit: NOTIFICATION_PAGE_LIMIT,
+		peerSwrCacheKey: 'notifications',
 		params: () => (excludeTypesRef.current && excludeTypesRef.current.length > 0
 			? { excludeTypes: excludeTypesRef.current, excludeDirectMessages: true, markAsRead: false }
 			: { excludeDirectMessages: true, markAsRead: false }),
@@ -300,8 +302,9 @@ export function PakkiStreamingNotificationsTimeline({
 		const cur = paginatorRef.current as PakkiPaginatorHandle<Misskey.entities.Notification> | null;
 		if (!cur) return;
 		const isFetchingNow = cur.getFetching ? cur.getFetching() : cur.fetching;
+		const isRevalidatingNow = cur.getRevalidating ? cur.getRevalidating() : Boolean(cur.revalidating);
 		const hasCurError = cur.getError ? cur.getError() : cur.error;
-		if (isFetchingNow || hasCurError || cur.getSyncError?.() != null || shouldHoldServerRead()) return;
+		if (isFetchingNow || isRevalidatingNow || hasCurError || cur.getSyncError?.() != null || shouldHoldServerRead()) return;
 		const currentKey = reloadKeyRef.current;
 		if (loadedReloadKeyRef.current !== currentKey) return;
 		if (typeof window === 'undefined' || window.document.visibilityState !== 'visible') return;
@@ -363,7 +366,8 @@ export function PakkiStreamingNotificationsTimeline({
 		const cur = paginatorRef.current;
 		if (!cur || unmountedRef.current || recoverInFlightRef.current) return;
 		const isFetchingNow = cur.getFetching ? cur.getFetching() : cur.fetching;
-		if (isFetchingNow) return;
+		const isRevalidatingNow = cur.getRevalidating ? cur.getRevalidating() : Boolean(cur.revalidating);
+		if (isFetchingNow || isRevalidatingNow) return;
 		if (typeof window !== 'undefined' && window.document.visibilityState === 'hidden') {
 			pendingHiddenRecoveryRef.current = true;
 			return;
@@ -438,7 +442,7 @@ export function PakkiStreamingNotificationsTimeline({
 		if ((userHasUnread || userUnreadCount > 0) && shouldHoldServerRead()) {
 			reconnectAccountRefreshPendingEpochRef.current = null;
 		}
-		if (paginator.fetching || paginator.error) return;
+		if (paginator.fetching || paginator.revalidating || paginator.error) return;
 		if ((reconnectCatchUpPendingRef.current || emptyReconnectGapRef.current) && !streamDisconnectedRef.current && paginatorRef.current.getSyncError?.() == null) {
 			recoverNotificationsCatchUp();
 			return;
@@ -449,6 +453,7 @@ export function PakkiStreamingNotificationsTimeline({
 		flushNotificationReadAck,
 		paginator.error,
 		paginator.fetching,
+		paginator.revalidating,
 		paginator.resumedFromHistory,
 		recoverNotificationsCatchUp,
 		reloadKey,

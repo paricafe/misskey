@@ -9,7 +9,7 @@ import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
 import { PakkiInstanceIcon } from '../ui/PakkiInstanceIcon.js';
-import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
+import { isPakkiPeerRoute, isRouteActive, isTimelinePath, runPakkiNavAction } from './layout-rules.js';
 import styles from './pakki-shell.module.scss';
 import { usePakkiNavIndicator } from './use-pakki-nav-indicator.js';
 import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
@@ -26,6 +26,11 @@ type PakkiNavRailProps = {
 	onScrollToTop: () => void;
 };
 
+function isNavItemActive(fullPath: string, item: PakkiNavItem): boolean {
+	if (!item.to) return false;
+	return item.id === 'timeline' ? isTimelinePath(fullPath) : isRouteActive(fullPath, item.to, item.exact);
+}
+
 export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	snapshot,
 	shownFullPath,
@@ -35,7 +40,8 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	onSetOverlay,
 	onScrollToTop,
 }) => {
-	const activeFullPath = shownFullPath ?? snapshot.fullPath;
+	const committedFullPath = shownFullPath ?? snapshot.fullPath;
+	const isRoutePending = committedFullPath !== snapshot.fullPath;
 	const compact = snapshot.viewport === 'compact';
 	const drawerOpen = overlay.kind === 'drawer';
 	const canReorder = Boolean(snapshot.user) && snapshot.viewport !== 'mobile';
@@ -44,7 +50,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	const primaryMotion = navDrag.motion.primary;
 	const trailingShiftY = primaryMotion.trailingShift.offsetY;
 	const trailingDelayMs = primaryMotion.trailingShift.delayMs;
-	const activeIndex = snapshot.navPrimary.findIndex((item) => item.to && isRouteActive(activeFullPath, item.to, item.exact));
+	const activeIndex = snapshot.navPrimary.findIndex((item) => isNavItemActive(snapshot.fullPath, item));
 	const indicatorRef = usePakkiNavIndicator({
 		transform: activeIndex < 0 ? null : `translate3d(0, calc((100% + var(--nav-gap)) * ${activeIndex}), 0)`,
 		animated: snapshot.animation,
@@ -54,8 +60,8 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null) => {
 		onSetOverlay({ kind: 'none' });
 		if (item.to) {
-			if (isRouteActive(snapshot.fullPath, item.to, item.exact)) {
-				if (isRouteActive(activeFullPath, item.to, item.exact)) {
+			if (isNavItemActive(snapshot.fullPath, item)) {
+				if (!isRoutePending && isNavItemActive(committedFullPath, item)) {
 					onScrollToTop();
 				}
 			} else {
@@ -65,14 +71,15 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 					Boolean(snapshot.user?.chatAvailable),
 					snapshot.user?.username,
 				);
-				actions.navigate(item.to, { mode: isPeer ? 'peer' : 'push' });
+				const navMode = isPeer ? 'peer' : 'push';
+				actions.navigate(item.to, item.id === 'timeline' ? { mode: navMode, restoreTimeline: true } : { mode: navMode });
 			}
 			return;
 		}
 		if (item.actionId) {
 			runPakkiNavAction(item.actionId, actions, anchorEl);
 		}
-	}, [actions, activeFullPath, onScrollToTop, onSetOverlay, snapshot.fullPath, snapshot.user]);
+	}, [actions, committedFullPath, isRoutePending, onScrollToTop, onSetOverlay, snapshot.fullPath, snapshot.user]);
 
 	return h('aside', {
 		className: cx(styles.leftRail, compact && styles.leftRailCompact, editElevated && styles.leftRailEditing),
@@ -122,6 +129,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			key: item.id,
 			type: 'button',
 			'data-pakki-nav-id': item.id,
+			'data-pakki-nav-pending': active && isRoutePending ? 'true' : undefined,
 			...(isDragging ? {
 				'data-pakki-nav-shift-y': String(shiftY),
 				'data-pakki-nav-shift-delay': String(shiftDelayMs),
@@ -130,6 +138,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 				styles.navItem,
 				compact && styles.navItemCompact,
 				active && styles.navItemActive,
+				active && isRoutePending && styles.navItemPending,
 				canReorder && styles.navItemDraggable,
 				isPlaceholder && styles.navItemPlaceholder,
 				isDragging && !navDrag.isSettling && styles.navItemShiftActive,

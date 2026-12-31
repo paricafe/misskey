@@ -302,6 +302,19 @@
 			background: var(--pakki-surface);
 		}
 	}
+
+	&.navItemPending {
+		animation: pakkiNavPendingPulse 1.1s ease-in-out infinite;
+	}
+}
+
+@keyframes pakkiNavPendingPulse {
+	0%, 100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.52;
+	}
 }
 
 .navItemCompact {
@@ -699,6 +712,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+	.navItemPending {
+		animation: none;
+		opacity: 0.72;
+	}
+
 	.routeLoading {
 		animation: none;
 		opacity: 1;

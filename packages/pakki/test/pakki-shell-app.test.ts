@@ -28,6 +28,7 @@ import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSl
 import { PakkiApp } from '../src/shell/PakkiApp.js';
 import { useOptionalPakkiShownRoute } from '../src/core/host-context.js';
 import { registerPakkiReactRoute } from '../src/core/route-registry.js';
+import { isPakkiRouteReadySync, lazyNamedExport } from '../src/pages/shared/lazy-route.js';
 import { PakkiPageHeader } from '../src/ui/PakkiPageHeader.js';
 import { holdOverlayHistory } from '../src/runtime/overlay-history.js';
 import { bindShellScrollElement, commitRouteScroll, getCurrentFullPath, initRouter, navigateTo } from '../src/runtime/router.js';
@@ -253,7 +254,7 @@ function enterQuickText(input: HTMLElement, text: string, start = text.length, e
 	input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-async function mountPakkiApp(snapshot: PakkiSnapshot, opts?: { deferRouteScroll?: boolean; renderGlobalChrome?: () => ReactNode }) {
+async function mountPakkiApp(snapshot: PakkiSnapshot, opts?: { deferRouteScroll?: boolean; onShownRouteCommit?: (fullPath: string) => void; renderGlobalChrome?: () => ReactNode }) {
 	const mock = createMockBridge(snapshot);
 	let latestScrollContainer: HTMLElement | null = null;
 	const container = window.document.createElement('div');
@@ -271,7 +272,7 @@ async function mountPakkiApp(snapshot: PakkiSnapshot, opts?: { deferRouteScroll?
 					bindShellScrollElement(el, { deferRouteScroll: true });
 				}
 			},
-			onShownRouteCommit: opts?.deferRouteScroll ? commitRouteScroll : undefined,
+			onShownRouteCommit: opts?.onShownRouteCommit ?? (opts?.deferRouteScroll ? commitRouteScroll : undefined),
 			renderGlobalChrome: opts?.renderGlobalChrome,
 		}));
 	});
@@ -2686,15 +2687,16 @@ describe('pakki nav customization', () => {
 			expect(container.querySelector('[data-pakki-chromeless="true"]')).toBeNull();
 			expect(chromeMounts).toBe(1);
 
-			// Navigate to lazy wide /explore: right rail, nav highlight, and scrollTop must stay intact until commit,
-			// even if navigateTo('/explore') is called again while still suspended; duplicate nav must not pollute
+			// Navigate to lazy wide /explore: right rail and scrollTop must stay intact until commit,
+			// while the nav highlight moves immediately with a pending marker; duplicate nav must not pollute
 			// the first /explore entry's scrollCache with /normal-home's 640px offset.
 			await act(async () => {
 				navigateTo('/explore', { mode: 'push' });
 				updateSnapshot({ fullPath: '/explore', isTimelineRoute: false });
 			});
 			expect(rightRailHidden()).toBeNull();
-			expect(exploreNavCurrent()).toBeNull();
+			expect(exploreNavCurrent()).toBe('page');
+			expect(exploreNavBtn()?.getAttribute('data-pakki-nav-pending')).toBe('true');
 			expect(currentScrollTop).toBe(640);
 
 			// Clicking the pending target nav item again must be a no-op (no duplicate navigate, no scrollToTop).
@@ -2719,6 +2721,7 @@ describe('pakki nav customization', () => {
 			expect(container.querySelector('[data-testid="wide-loaded"]')).not.toBeNull();
 			expect(rightRailHidden()).toBe('true');
 			expect(exploreNavCurrent()).toBe('page');
+			expect(exploreNavBtn()?.getAttribute('data-pakki-nav-pending')).toBeNull();
 			expect(currentScrollTop).toBe(0);
 
 			// Back to the first /explore entry must stay at 0 (not polluted with /normal-home's 640px).
@@ -2946,6 +2949,79 @@ describe('pakki nav customization', () => {
 			expect(actions.reorderDrawerNav).toHaveBeenCalledWith('more', 'lists', 'before');
 		} finally {
 			vi.useRealTimers();
+		}
+	});
+
+	test('bypasses useDeferredValue for eager and prewarmed lazy routes, restores timeline on desktop rail, and routes visitors to /timeline', async () => {
+		const LazyPrewarmed = lazyNamedExport(
+			async () => ({ PrewarmedPage: () => h('div', { 'data-testid': 'prewarmed-page' }, 'Ready') }),
+			'PrewarmedPage',
+		);
+		await LazyPrewarmed.preload();
+		const commits: string[] = [];
+		const disposers = [
+			registerPakkiReactRoute({
+				id: 'test-ready-home',
+				match: (p) => (p === '/' || p === '/timeline' ? {} : null),
+				render: () => h('div', { 'data-testid': 'ready-home' }),
+			}),
+			registerPakkiReactRoute({
+				id: 'test-ready-prewarmed',
+				match: (p) => (p === '/explore' ? {} : null),
+				render: () => h(LazyPrewarmed),
+			}),
+		];
+		try {
+			expect(isPakkiRouteReadySync({
+				entry: {
+					id: 'test-ready-prewarmed',
+					match: () => ({}),
+					render: () => h(LazyPrewarmed),
+				},
+				params: {},
+				context: { pathname: '/explore', fullPath: '/explore', query: new URLSearchParams(), hash: '' },
+			})).toBe(true);
+
+			const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+				viewport: 'desktop',
+				fullPath: '/timeline?src=local',
+				isTimelineRoute: true,
+			}), {
+				onShownRouteCommit: (path) => commits.push(path),
+			});
+
+			const timelineBtn = container.querySelector<HTMLButtonElement>('[data-pakki-nav-id="timeline"]')!;
+			const exploreBtn = container.querySelector<HTMLButtonElement>('[data-pakki-nav-id="explore"]')!;
+			expect(timelineBtn.getAttribute('aria-current')).toBe('page');
+			expect(commits).toEqual(['/timeline?src=local']);
+
+			await act(async () => {
+				updateSnapshot({ fullPath: '/explore', isTimelineRoute: false });
+			});
+			expect(container.querySelector('[data-pakki-route-loading="true"]')).toBeNull();
+			expect(container.querySelector('[data-testid="prewarmed-page"]')).not.toBeNull();
+			expect(exploreBtn.getAttribute('aria-current')).toBe('page');
+			expect(exploreBtn.getAttribute('data-pakki-nav-pending')).toBeNull();
+			expect(commits).toEqual(['/timeline?src=local', '/explore']);
+
+			await act(async () => {
+				timelineBtn.click();
+			});
+			expect(actions.navigate).toHaveBeenCalledExactlyOnceWith('/', { mode: 'peer', restoreTimeline: true });
+
+			const visitor = await mountPakkiApp(makeSnapshot({
+				viewport: 'mobile',
+				user: null,
+				fullPath: '/explore',
+				isTimelineRoute: false,
+			}));
+			const visitorHomeBtn = visitor.container.querySelector<HTMLButtonElement>('[data-pakki-mobile-dock] button')!;
+			await act(async () => {
+				visitorHomeBtn.click();
+			});
+			expect(visitor.actions.navigate).toHaveBeenCalledExactlyOnceWith('/timeline', { mode: 'peer', restoreTimeline: true });
+		} finally {
+			for (const dispose of disposers) dispose();
 		}
 	});
 });

@@ -21,7 +21,7 @@ import {
 	PakkiTagPage,
 	clearPakkiSearchHistoryCacheForTest,
 } from '../src/pages/discovery/index.js';
-import { clearPakkiPaginatorHistoryCache } from '../src/pages/shared/use-pakki-paginator.js';
+import { clearPakkiPaginatorHistoryCache, clearPakkiPaginatorPeerSwrCache } from '../src/pages/shared/use-pakki-paginator.js';
 import {
 	bindShellScrollElement,
 	clearPakkiRouterScrollCacheForTest,
@@ -1630,5 +1630,93 @@ describe('Pakki Discovery Pages', () => {
 				window.history.replaceState(prevState, '', prevPath);
 			}
 		});
+	});
+
+	it('renders /explore and /announcements from peer SWR snapshots in 0ms and silently revalidates', async () => {
+		clearPakkiPaginatorHistoryCache();
+		clearPakkiPaginatorPeerSwrCache();
+		let exploreCalls = 0;
+		let resolveExplore!: (items: unknown[]) => void;
+		let announceCalls = 0;
+		let resolveAnnounce!: (items: unknown[]) => void;
+		installApiMock((endpoint) => {
+			if (endpoint === 'notes/featured') {
+				exploreCalls += 1;
+				if (exploreCalls === 1) return [makeNote({ id: 'exp-1', text: 'Cached explore note' })];
+				return new Promise((resolve) => { resolveExplore = resolve; });
+			}
+			if (endpoint === 'announcements') {
+				announceCalls += 1;
+				if (announceCalls === 1) {
+					return [{
+						id: 'ann-1',
+						createdAt: '2026-12-28T00:00:00.000Z',
+						updatedAt: null,
+						title: 'Cached announcement',
+						text: 'Cached body',
+						imageUrl: null,
+						icon: 'info',
+						display: 'normal',
+						needConfirmationToRead: false,
+						forYou: false,
+						isRead: false,
+						silence: false,
+					}];
+				}
+				return new Promise((resolve) => { resolveAnnounce = resolve; });
+			}
+			return [];
+		});
+
+		const tb = makeTestBridge();
+		const prevState = window.history.state;
+		try {
+			window.history.replaceState({ pakkiKey: '/explore#swr-1', pakkiNavIdx: 1 }, '');
+			const e1 = mount(withProviders(createElement(PakkiExplorePage), tb.bridge));
+			await flushMicrotasks();
+			expect(e1.textContent).toContain('Cached explore note');
+			act(() => { roots.pop()!.unmount(); });
+
+			window.history.replaceState({ pakkiKey: '/explore#swr-2', pakkiNavIdx: 2 }, '');
+			const e2 = mount(withProviders(createElement(PakkiExplorePage), tb.bridge));
+			expect(e2.textContent).toContain('Cached explore note');
+			await act(async () => {
+				resolveExplore([makeNote({ id: 'exp-2', text: 'Fresh explore note' })]);
+			});
+			await flushMicrotasks();
+			expect(e2.textContent).toContain('Fresh explore note');
+
+			window.history.replaceState({ pakkiKey: '/announcements#swr-1', pakkiNavIdx: 3 }, '');
+			const a1 = mount(withProviders(createElement(PakkiAnnouncementsPage), tb.bridge));
+			await flushMicrotasks();
+			expect(a1.textContent).toContain('Cached announcement');
+			act(() => { roots.pop()!.unmount(); });
+
+			window.history.replaceState({ pakkiKey: '/announcements#swr-2', pakkiNavIdx: 4 }, '');
+			const a2 = mount(withProviders(createElement(PakkiAnnouncementsPage), tb.bridge));
+			expect(a2.textContent).toContain('Cached announcement');
+			await act(async () => {
+				resolveAnnounce([{
+					id: 'ann-2',
+					createdAt: '2026-12-29T00:00:00.000Z',
+					updatedAt: null,
+					title: 'Fresh announcement',
+					text: 'Fresh body',
+					imageUrl: null,
+					icon: 'info',
+					display: 'normal',
+					needConfirmationToRead: false,
+					forYou: false,
+					isRead: false,
+					silence: false,
+				}]);
+			});
+			await flushMicrotasks();
+			expect(a2.textContent).toContain('Fresh announcement');
+		} finally {
+			clearPakkiPaginatorPeerSwrCache();
+			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevState, '');
+		}
 	});
 });

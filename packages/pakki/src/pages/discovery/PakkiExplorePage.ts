@@ -82,6 +82,7 @@ function ExploreFeaturedPanel({ subTab, setSubTab }: { subTab: FeaturedTab; setS
 		endpoint: 'notes/featured',
 		initialLimit: 10,
 		enabled: subTab === 'notes',
+		peerSwrCacheKey: 'explore',
 		params: {},
 	});
 
@@ -90,6 +91,7 @@ function ExploreFeaturedPanel({ subTab, setSubTab }: { subTab: FeaturedTab; setS
 		initialLimit: 10,
 		offsetMode: true,
 		enabled: subTab === 'polls',
+		peerSwrCacheKey: 'explore',
 		params: {
 			excludeChannels: true,
 		},

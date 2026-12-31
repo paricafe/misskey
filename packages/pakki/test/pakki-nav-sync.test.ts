@@ -10,7 +10,7 @@ import type { PakkiBridge } from '@/runtime/types.js';
 import type { AccountWithToken, InstanceMetaWithEmojis } from '@/runtime/session.js';
 import type { PakkiNavLayout } from '@/runtime/preferences.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
-import { DEFAULT_PAKKI_MORE_NAV_IDS, DEFAULT_PAKKI_PRIMARY_NAV_IDS } from '@/host/nav-model.js';
+import { DEFAULT_PAKKI_MORE_NAV_IDS, DEFAULT_PAKKI_PRIMARY_NAV_IDS, buildNavItems } from '@/host/nav-model.js';
 import { startPakkiNavSync } from '@/host/nav-sync.js';
 import { emitGlobalEvent } from '@/runtime/global-events.js';
 import { commitPref, getPakkiPreferencesProfile, getPref, reloadPreferencesFromStorage } from '@/runtime/preferences.js';
@@ -314,5 +314,11 @@ describe('account sidebar layout sync', () => {
 		await tick(400);
 		expect(writes).toHaveLength(1);
 		expect(remote?.more).toEqual(['clips', 'favorites', 'drive', 'about', 'settings']);
+	});
+
+	it('targets /timeline for unauthenticated visitor primary timeline nav item', () => {
+		const visitorNav = buildNavItems(null);
+		const timeline = visitorNav.primary.find((item) => item.id === 'timeline');
+		expect(timeline?.to).toBe('/timeline');
 	});
 });

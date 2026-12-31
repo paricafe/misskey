@@ -15,6 +15,7 @@ import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNoteProvider } from '../src/note/index.js';
 import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
+import { clearPakkiPaginatorHistoryCache, clearPakkiPaginatorPeerSwrCache } from '../src/pages/shared/use-pakki-paginator.js';
 import {
 	PakkiNotificationItem,
 	PakkiNotificationsPage,
@@ -2655,6 +2656,85 @@ describe('PakkiNotificationItem', () => {
 			expect(burstContainer.querySelector('[data-pakki-notification="n-1151"]')).not.toBeNull();
 		} finally {
 			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+		}
+	});
+
+	it('renders peer SWR notifications immediately while holding readNotification until silent revalidation succeeds', async () => {
+		clearPakkiPaginatorHistoryCache();
+		clearPakkiPaginatorPeerSwrCache();
+		let fetchCount = 0;
+		let resolveReval!: (items: unknown[]) => void;
+		const alice = makeUserLite({ id: 'u-swr', username: 'swr_alice', name: 'SwrAlice' });
+		const { sendStream } = makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'i/notifications-grouped' || endpoint === 'i/notifications') {
+				fetchCount += 1;
+				if (fetchCount === 1) {
+					return [{
+						id: 'n-swr-1',
+						createdAt: '2026-12-28T10:00:00.000Z',
+						type: 'follow',
+						userId: alice.id,
+						user: alice,
+					}];
+				}
+				return new Promise((resolve) => {
+					resolveReval = resolve;
+				});
+			}
+			return [];
+		});
+
+		const { bridge } = makeTestBridge({
+			realtimeMode: true,
+			user: {
+				id: 'me-1',
+				username: 'viewer',
+				name: 'Viewer',
+				avatarUrl: TINY_IMG,
+				followingCount: 5,
+				followersCount: 10,
+				chatAvailable: true,
+				hasUnreadNotification: true,
+				unreadNotificationsCount: 1,
+				hasUnreadChatMessages: false,
+			},
+		});
+		const prevState = window.history.state;
+		try {
+			window.history.replaceState({ pakkiKey: '/my/notifications#swr-1', pakkiNavIdx: 1 }, '');
+			mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+			await flushMicrotasks();
+			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+			sendStream.mockClear();
+
+			const firstRoot = roots.pop()!;
+			act(() => {
+				firstRoot.unmount();
+			});
+
+			window.history.replaceState({ pakkiKey: '/my/notifications#swr-2', pakkiNavIdx: 2 }, '');
+			const revisit = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+			expect(revisit.querySelector('[data-pakki-notification="n-swr-1"]')).not.toBeNull();
+			expect(revisit.querySelector('[data-pakki-loading]')).toBeNull();
+			await flushMicrotasks();
+			expect(sendStream).not.toHaveBeenCalled();
+
+			await act(async () => {
+				resolveReval([{
+					id: 'n-swr-2',
+					createdAt: '2026-12-28T10:05:00.000Z',
+					type: 'follow',
+					userId: alice.id,
+					user: alice,
+				}]);
+			});
+			await flushMicrotasks();
+			expect(revisit.querySelector('[data-pakki-notification="n-swr-2"]')).not.toBeNull();
+			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		} finally {
+			clearPakkiPaginatorPeerSwrCache();
+			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevState, '');
 		}
 	});
 });

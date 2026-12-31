@@ -177,8 +177,10 @@ export function triggerHapticFeedback(kind: PakkiHaptic = 'confirm'): void {
 export async function openPleaseLogin(opts: {
 	path?: string;
 	message?: string;
+	signal?: AbortSignal;
 	openOnRemote?: PakkiOpenOnRemoteOptions;
 } = {}): Promise<boolean> {
+	if (opts.signal?.aborted) return false;
 	if (getAccount() != null) return true;
 	const inst = getInstance();
 	const canRemote = opts.openOnRemote != null
@@ -186,8 +188,10 @@ export async function openPleaseLogin(opts: {
 	const openOnRemote = canRemote ? opts.openOnRemote : undefined;
 
 	const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
+	if (opts.signal?.aborted) return false;
 	await pakkiOpenSigninDialog({
 		autoSet: true,
+		signal: opts.signal,
 		message: opts.message ?? (openOnRemote ? i18n.ts.signinOrContinueOnRemote : i18n.ts.signinRequired),
 		openOnRemote,
 		onCanceled: () => {

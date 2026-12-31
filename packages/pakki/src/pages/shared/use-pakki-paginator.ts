@@ -36,14 +36,16 @@ import {
 } from '@@/js/timeline-snapshot-cache.js';
 import type { StagedGapPage } from '@@/js/timeline-snapshot-cache.js';
 import type { ChunkedCpuJobSpec, WarmupTaskSpec } from '@@/js/warmup-scheduler.js';
-import { pakkiApi } from '../../core/api-client.js';
+import { onPakkiApiRuntimeReset, pakkiApi } from '../../core/api-client.js';
 import {
 	getPakkiEntityStoreGeneration,
 	getPakkiNote,
 	getPakkiTimelineCacheVersion,
 	ingestPakkiNotes,
 	isMisskeyNoteEntity,
+	registerPakkiTimelineCachePurgeHandler,
 	subscribePakkiNoteMutations,
+	subscribePakkiTimelineCacheInvalidation,
 	visiblePageItems,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -60,7 +62,7 @@ import {
 	warmPakkiMfmCached,
 } from '../../mfm/mfm-context.js';
 import { getExplicitPakkiHistoryKey } from '../../runtime/router.js';
-import { getAccount } from '../../runtime/session.js';
+import { getAccount, subscribeSession } from '../../runtime/session.js';
 import * as Misskey from 'misskey-js';
 
 let nextPakkiPaginatorWarmupId = 0;
@@ -127,6 +129,8 @@ export const MAX_QUEUE_ITEMS = 100;
 export const PAKKI_MAX_PAGINATOR_HISTORY_ENTRIES = 20;
 export const PAKKI_MAX_SINGLE_SNAPSHOT_ITEMS = 120;
 export const PAKKI_MAX_TOTAL_HISTORY_ITEMS = 600;
+export const PAKKI_MAX_PEER_SWR_SLOTS = 6;
+export const PAKKI_MAX_PEER_SWR_ITEMS = 30;
 
 export function trimPakkiSnapshotWindow<T extends { id: string }>(
 	snapshot: PakkiPaginatorSnapshot<T>,
@@ -330,6 +334,159 @@ export function clearPakkiPaginatorHistoryCache(): void {
 	paginatorHistoryCache.clear();
 }
 
+type StoredPaginatorPeerSwrEntry = {
+	accountId: string | null;
+	cacheVersion: number;
+	entityGeneration: number;
+	snapshot: PakkiPaginatorSnapshot<{ id: string; createdAt?: string }>;
+};
+
+const paginatorPeerSwrCache = new Map<string, StoredPaginatorPeerSwrEntry>();
+let peerSwrListenersBound = false;
+let lastPeerSwrAccountId: string | null = null;
+
+function ensurePeerSwrListeners(): void {
+	if (peerSwrListenersBound) return;
+	peerSwrListenersBound = true;
+	lastPeerSwrAccountId = getAccount()?.id ?? null;
+	subscribePakkiTimelineCacheInvalidation(clearPakkiPaginatorPeerSwrCache);
+	registerPakkiTimelineCachePurgeHandler(clearPakkiPaginatorPeerSwrCache);
+	onPakkiApiRuntimeReset(clearPakkiPaginatorPeerSwrCache);
+	subscribeSession(() => {
+		const nextId = getAccount()?.id ?? null;
+		if (nextId !== lastPeerSwrAccountId) {
+			lastPeerSwrAccountId = nextId;
+			clearPakkiPaginatorPeerSwrCache();
+		}
+	});
+}
+
+function buildPeerSwrFullKey(
+	accountId: string | null,
+	cacheVersion: number,
+	peerSwrCacheKey: string,
+	slotKey: string,
+): string {
+	return `${accountId ?? 'guest'}\0${cacheVersion}\0${peerSwrCacheKey}\0${slotKey}`;
+}
+
+function rehydratePeerSwrItems<T extends { id: string; createdAt?: string }>(items: readonly T[]): T[] {
+	const mapped: T[] = [];
+	for (const item of items) {
+		if (isMisskeyNoteEntity(item)) {
+			mapped.push((getPakkiNote(item.id) as unknown as T | undefined) ?? item);
+			continue;
+		}
+		if ('note' in item && item.note && isMisskeyNoteEntity(item.note)) {
+			const freshNote = getPakkiNote(item.note.id) ?? item.note;
+			if (visiblePageItems([freshNote]).length === 0) continue;
+			mapped.push(freshNote !== item.note ? { ...item, note: freshNote } : item);
+			continue;
+		}
+		mapped.push(item);
+	}
+	return visiblePageItems(mapped);
+}
+
+function readPaginatorPeerSwrSnapshot<T extends { id: string; createdAt?: string }>(
+	peerSwrCacheKey: string | undefined,
+	accountId: string | null,
+	slotKey: string,
+): PakkiPaginatorSnapshot<T> | undefined {
+	if (!peerSwrCacheKey) return undefined;
+	ensurePeerSwrListeners();
+	const currentVersion = getPakkiTimelineCacheVersion();
+	const currentGeneration = getPakkiEntityStoreGeneration();
+	const fullKey = buildPeerSwrFullKey(accountId, currentVersion, peerSwrCacheKey, slotKey);
+	const entry = paginatorPeerSwrCache.get(fullKey);
+	if (!entry) return undefined;
+	if (
+		entry.accountId !== accountId
+		|| entry.cacheVersion !== currentVersion
+		|| entry.entityGeneration !== currentGeneration
+	) {
+		paginatorPeerSwrCache.delete(fullKey);
+		return undefined;
+	}
+	paginatorPeerSwrCache.delete(fullKey);
+	paginatorPeerSwrCache.set(fullKey, entry);
+	const restoredItems = rehydratePeerSwrItems(entry.snapshot.items as unknown as readonly T[]);
+	if (restoredItems.length === 0) return undefined;
+	return {
+		...(entry.snapshot as PakkiPaginatorSnapshot<T>),
+		items: restoredItems,
+		aheadQueueItems: [],
+	};
+}
+
+function writePaginatorPeerSwrSnapshot<T extends { id: string; createdAt?: string }>(
+	peerSwrCacheKey: string | undefined,
+	accountId: string | null,
+	slotKey: string,
+	snapshot: PakkiPaginatorSnapshot<T>,
+	options?: { offsetMode?: boolean },
+): void {
+	if (!peerSwrCacheKey || snapshot.items.length === 0) return;
+	ensurePeerSwrListeners();
+	const currentVersion = getPakkiTimelineCacheVersion();
+	const currentGeneration = getPakkiEntityStoreGeneration();
+	const sliced = snapshot.items.length > PAKKI_MAX_PEER_SWR_ITEMS
+		? snapshot.items.slice(0, PAKKI_MAX_PEER_SWR_ITEMS)
+		: snapshot.items.slice();
+	const wasSliced = snapshot.items.length > PAKKI_MAX_PEER_SWR_ITEMS;
+	let rawOldestCursor = snapshot.rawOldestCursor ?? null;
+	if (wasSliced && !options?.offsetMode && sliced.length > 0) {
+		let minId = sliced[0]!.id;
+		for (let i = 1; i < sliced.length; i++) {
+			const id = sliced[i]!.id;
+			if (id < minId) minId = id;
+		}
+		rawOldestCursor = minId;
+	}
+	const fullKey = buildPeerSwrFullKey(accountId, currentVersion, peerSwrCacheKey, slotKey);
+	paginatorPeerSwrCache.delete(fullKey);
+	paginatorPeerSwrCache.set(fullKey, {
+		accountId,
+		cacheVersion: currentVersion,
+		entityGeneration: currentGeneration,
+		snapshot: {
+			items: sliced as Array<{ id: string; createdAt?: string }>,
+			aheadQueueItems: [],
+			canFetchOlder: snapshot.canFetchOlder || wasSliced,
+			canFetchNewer: false,
+			order: snapshot.order,
+			initialDate: null,
+			searchQuery: null,
+			rawOldestCursor,
+			headCursorId: null,
+			retrySinceId: null,
+		},
+	});
+	while (paginatorPeerSwrCache.size > PAKKI_MAX_PEER_SWR_SLOTS) {
+		const oldestKey = paginatorPeerSwrCache.keys().next().value;
+		if (oldestKey === undefined) break;
+		paginatorPeerSwrCache.delete(oldestKey);
+	}
+}
+
+function deletePaginatorPeerSwrSnapshot(
+	peerSwrCacheKey: string | undefined,
+	accountId: string | null,
+	slotKey: string,
+): void {
+	if (!peerSwrCacheKey) return;
+	const fullKey = buildPeerSwrFullKey(accountId, getPakkiTimelineCacheVersion(), peerSwrCacheKey, slotKey);
+	paginatorPeerSwrCache.delete(fullKey);
+}
+
+export function getPakkiPaginatorPeerSwrEntryCount(): number {
+	return paginatorPeerSwrCache.size;
+}
+
+export function clearPakkiPaginatorPeerSwrCache(): void {
+	paginatorPeerSwrCache.clear();
+}
+
 export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> = {
 	endpoint: string;
 	params: Record<string, unknown> | (() => Record<string, unknown>);
@@ -354,6 +511,7 @@ export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> =
 	} | null;
 	resume?: PakkiPaginatorSnapshot<T>;
 	historyCache?: boolean;
+	peerSwrCacheKey?: string;
 	reloadKey?: string;
 	fetcher?: PakkiPaginatorFetcher<T>;
 	allowSpeculativePrefetch?: boolean;
@@ -375,6 +533,7 @@ export type PakkiPaginatorInitOptions = {
 export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = { id: string; createdAt?: string }> = PakkiPaginatorSnapshot<T> & {
 	aheadQueueCount: number;
 	fetching: boolean;
+	revalidating?: boolean;
 	moreFetching: boolean;
 	fetchingOlder?: boolean;
 	autoFetchOlderPaused?: boolean;
@@ -385,6 +544,7 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	getHasCatchUpGap?: () => boolean;
 	getHasTrimmedHead?: () => boolean;
 	getFetching?: () => boolean;
+	getRevalidating?: () => boolean;
 	getHeadCursorId?: () => string | null;
 	getRawOldestCursor?: () => string | null;
 	getRetrySinceId?: () => string | null;
@@ -478,6 +638,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const historyCacheEnabled = config.historyCache ?? true;
 	const timelineTelemetry = useMemo(() => createTimelineTelemetry(config.endpoint), [config.endpoint, config.reloadKey]);
 	const activeHistoryKeyRef = useRef<string | null>(getExplicitPakkiHistoryKey());
+	const optionalSnapshot = useOptionalPakkiSnapshot();
+	const activeAccountId = optionalSnapshot?.user?.id ?? getAccount()?.id ?? null;
 
 	const [autoInitialResume] = useState<PakkiPaginatorSnapshot<T> | undefined>(() => {
 		if (!enabled || config.resume !== undefined || !historyCacheEnabled) return undefined;
@@ -489,9 +651,29 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	});
 
 	const initialSeed = enabled ? (config.initialSeed ?? null) : null;
+	const [initialPeerSwr] = useState<PakkiPaginatorSnapshot<T> | undefined>(() => {
+		if (!enabled || initialSeed || config.resume !== undefined || autoInitialResume || !config.peerSwrCacheKey) {
+			return undefined;
+		}
+		if (config.initialDate != null) return undefined;
+		const resolved = typeof config.params === 'function' ? config.params() : config.params;
+		return readPaginatorPeerSwrSnapshot<T>(
+			config.peerSwrCacheKey,
+			activeAccountId,
+			buildPaginatorSlotKey(config.endpoint, resolved, config.initialDirection ?? 'older', config.initialId ?? null),
+		);
+	});
+
 	const resume = enabled && !initialSeed ? (config.resume ?? autoInitialResume) : undefined;
+	const initialRenderSnapshot = resume ?? initialPeerSwr;
 	const resumed = useRef(Boolean(resume));
-	const hasRunOrConsumedInitRef = useRef(Boolean(resume || initialSeed));
+	const pendingPeerSwrRevalidateRef = useRef(Boolean(initialPeerSwr));
+	const peerSwrBaselineMaxIdRef = useRef<string | null>(
+		initialPeerSwr && initialPeerSwr.items.length > 0
+			? maxEntityNewestCursorId(initialPeerSwr.items)
+			: null,
+	);
+	const hasRunOrConsumedInitRef = useRef(Boolean(resume || initialSeed || initialPeerSwr));
 	const settledReloadKeyRef = useRef<string | null>(null);
 	const settledSeedKeyRef = useRef<string | null>(initialSeed?.key ?? null);
 	const [resumedFromHistory, setResumedFromHistory] = useState<boolean>(Boolean(autoInitialResume));
@@ -505,9 +687,16 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const pendingReleaseAfterCatchUpRef = useRef<{ trim: boolean } | null>(null);
 	const getItems = useCallback((): readonly T[] => itemsRef.current, []);
 	const getAheadQueueItems = useCallback((): readonly T[] => aheadQueueRef.current, []);
-	const [items, setItems] = useState<T[]>(() => visiblePageItems(initialSeed?.items ?? resume?.items ?? []));
+	const [items, setItems] = useState<T[]>(() => visiblePageItems(initialSeed?.items ?? initialRenderSnapshot?.items ?? []));
 	const [aheadQueueItems, setAheadQueueItems] = useState<T[]>(() => visiblePageItems(resume?.aheadQueueItems ?? []));
-	const [fetching, setFetching] = useState<boolean>(enabled && !resume && !initialSeed);
+	const [fetching, setFetching] = useState<boolean>(enabled && !initialRenderSnapshot && !initialSeed);
+	const [revalidating, setRevalidatingState] = useState<boolean>(Boolean(initialPeerSwr));
+	const revalidatingRef = useRef<boolean>(Boolean(initialPeerSwr));
+	const setRevalidatingSync = useCallback((next: boolean) => {
+		revalidatingRef.current = next;
+		setRevalidatingState(next);
+	}, []);
+	const getRevalidating = useCallback(() => revalidatingRef.current, []);
 	const [fetchingOlder, setFetchingOlder] = useState(false);
 	const [fetchingNewer, setFetchingNewer] = useState(false);
 	const [autoFetchOlderPaused, setAutoFetchOlderPaused] = useState(false);
@@ -541,7 +730,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const lastFetchErrorStatusRef = useRef<number | null>(null);
 	const lastFetchErrorCodeRef = useRef<string | null>(null);
 	const lastFetchAbortedRef = useRef(false);
-	const [canFetchOlder, setCanFetchOlder] = useState(initialSeed ? (initialSeed.canFetchOlder && !config.noPaging) : (resume?.canFetchOlder ?? false));
+	const [canFetchOlder, setCanFetchOlder] = useState(initialSeed ? (initialSeed.canFetchOlder && !config.noPaging) : (initialRenderSnapshot?.canFetchOlder ?? false));
 	const [canFetchNewer, setCanFetchNewer] = useState(resume?.canFetchNewer ?? false);
 	const [order, setOrderState] = useState<'newest' | 'oldest'>(() => resume?.order ?? config.order ?? 'newest');
 	const [initialDate, setInitialDateState] = useState<number | null>(() => (
@@ -551,8 +740,6 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 	const configRef = useRef(config);
 	configRef.current = config;
-	const optionalSnapshot = useOptionalPakkiSnapshot();
-	const activeAccountId = optionalSnapshot?.user?.id ?? getAccount()?.id ?? null;
 	const accountIdRef = useRef<string | null>(activeAccountId);
 	const prefetchTaskIdRef = useRef<string>('');
 	if (prefetchTaskIdRef.current === '') {
@@ -682,7 +869,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const rawOldestCursorRef = useRef<string | null>(
 		initialSeed
 			? (initialSeed.rawOldestCursor ?? initialSeed.items.at(-1)?.id ?? null)
-			: (resume?.rawOldestCursor ?? null),
+			: (initialRenderSnapshot?.rawOldestCursor ?? null),
 	);
 	const headCursorIdRef = useRef<string | null>(resume?.headCursorId ?? null);
 	const stagedGapPageRef = useRef<StagedGapPage<T> | null>(null);
@@ -1093,10 +1280,54 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		});
 	}, [buildOlderPrefetchParams, canSpeculativePrefetchOlder, clearPrefetchedOlder, getOldestId, getWarmupAdapter]);
 
+	const persistPeerSwrSnapshot = useCallback((
+		overrideItems?: T[],
+		overrideCanFetchOlder?: boolean,
+		overrideRawOldestCursor?: string | null,
+	) => {
+		const cfg = configRef.current;
+		if (!cfg.peerSwrCacheKey) return;
+		if (searchQueryRef.current != null || initialDateRef.current != null || orderRef.current !== (cfg.order ?? 'newest')) {
+			return;
+		}
+		const targetItems = overrideItems ?? itemsRef.current;
+		if (targetItems.length === 0) return;
+		const resolved = typeof cfg.params === 'function' ? cfg.params() : cfg.params;
+		const slotKey = buildPaginatorSlotKey(cfg.endpoint, resolved, cfg.initialDirection ?? 'older', cfg.initialId ?? null);
+		writePaginatorPeerSwrSnapshot<T>(
+			cfg.peerSwrCacheKey,
+			accountIdRef.current,
+			slotKey,
+			{
+				items: targetItems,
+				aheadQueueItems: [],
+				canFetchOlder: overrideCanFetchOlder ?? canFetchOlderRef.current,
+				canFetchNewer: false,
+				order: orderRef.current,
+				initialDate: null,
+				searchQuery: null,
+				rawOldestCursor: overrideRawOldestCursor !== undefined ? overrideRawOldestCursor : rawOldestCursorRef.current,
+				headCursorId: null,
+				retrySinceId: null,
+			},
+			{ offsetMode: cfg.offsetMode },
+		);
+	}, []);
+
+	const removePeerSwrSnapshot = useCallback(() => {
+		const cfg = configRef.current;
+		if (!cfg.peerSwrCacheKey) return;
+		const resolved = typeof cfg.params === 'function' ? cfg.params() : cfg.params;
+		const slotKey = buildPaginatorSlotKey(cfg.endpoint, resolved, cfg.initialDirection ?? 'older', cfg.initialId ?? null);
+		deletePaginatorPeerSwrSnapshot(cfg.peerSwrCacheKey, accountIdRef.current, slotKey);
+	}, []);
+
 	const init = useCallback(async (initOptions?: PakkiPaginatorInitOptions) => {
 		const background = Boolean(initOptions?.background);
 		const externalSignal = initOptions?.externalSignal;
 		if (externalSignal?.aborted) return;
+		pendingPeerSwrRevalidateRef.current = false;
+		setRevalidatingSync(false);
 		const earlyLive = initOptions?.preserveLiveItems
 			? [...itemsRef.current, ...aheadQueueRef.current]
 			: [];
@@ -1218,11 +1449,13 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setFetchNewerErrorSync(null);
 		setError(false);
 		setFetchingSync(false);
+		persistPeerSwrSnapshot(itemsRef.current, canMore, rawOldestCursorRef.current);
 		if (!background) timelineTelemetry?.success();
 		configRef.current.onInit?.('success', { background });
 	}, [
 		clearPrefetchedOlder,
 		firstPage,
+		persistPeerSwrSnapshot,
 		processFetchedItems,
 		pushItems,
 		setCanFetchNewerSync,
@@ -1235,6 +1468,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		setRevalidatingSync,
 		setSyncErrorSync,
 		timelineTelemetry,
 	]);
@@ -1282,9 +1516,107 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setSyncErrorSync,
 	]);
 
+	const revalidatePeerSwr = useCallback(async () => {
+		clearPrefetchedOlder();
+		const generation = ++requestGenerationRef.current;
+		olderEpochRef.current += 1;
+		requestControllerRef.current?.abort();
+		const controller = new AbortController();
+		requestControllerRef.current = controller;
+		setRevalidatingSync(true);
+		configRef.current.onInit?.('start', { background: true });
+		const baselineMaxId = peerSwrBaselineMaxIdRef.current;
+		const page = await firstPage(controller.signal, 'init', { priority: 'low', silent: true });
+		if (generation !== requestGenerationRef.current) return;
+		if (!page) {
+			setRevalidatingSync(false);
+			if (lastFetchAbortedRef.current) {
+				configRef.current.onInit?.('aborted', { background: true });
+				return;
+			}
+			const errStatus = lastFetchErrorStatusRef.current;
+			const errCode = lastFetchErrorCodeRef.current;
+			if (evictOnDefinitiveAccessFailure(errStatus, errCode)) {
+				removePeerSwrSnapshot();
+				configRef.current.onInit?.('error', {
+					background: true,
+					httpStatus: errStatus,
+					errorCode: errCode,
+				});
+				return;
+			}
+			setSyncErrorSync(classifyApiSyncError(errStatus, errCode));
+			configRef.current.onInit?.('error', {
+				background: true,
+				httpStatus: errStatus,
+				errorCode: errCode,
+			});
+			return;
+		}
+		const { ordered, direction, limit } = page;
+		const cfg = configRef.current;
+		const processed = processFetchedItems(ordered);
+		let nextRawOldest: string | null = null;
+		if (!cfg.offsetMode && processed.length > 0) {
+			let visOldest = processed[0]!.id;
+			for (let i = 1; i < processed.length; i++) {
+				const id = processed[i]!.id;
+				if (id < visOldest) visOldest = id;
+			}
+			nextRawOldest = visOldest;
+		}
+		rawOldestCursorRef.current = nextRawOldest;
+		headCursorIdRef.current = null;
+		let nextItems = processed;
+		if (!cfg.offsetMode && direction === 'older' && orderRef.current === 'newest' && baselineMaxId != null) {
+			const newestFetchedId = maxEntityNewestCursorId(processed);
+			const incomingLive = [...itemsRef.current, ...aheadQueueRef.current].filter((item) => {
+				const cid = getEntityNewestCursorId(item);
+				return cid > baselineMaxId && (newestFetchedId == null || cid > newestFetchedId);
+			});
+			if (incomingLive.length > 0) {
+				nextItems = getNewItems([...incomingLive, ...processed], []).sort(newestFirst);
+			}
+		}
+		setItemsSync(nextItems);
+		const canMore = cfg.noPaging
+			? false
+			: cfg.canFetchDetection === 'limit'
+				? ordered.length >= limit
+				: ordered.length > 0;
+		if (direction === 'older') {
+			setCanFetchOlderSync(canMore);
+		} else {
+			setCanFetchNewerSync(canMore);
+		}
+		setSyncErrorSync(null);
+		setFetchOlderErrorSync(null);
+		setFetchNewerErrorSync(null);
+		setError(false);
+		setRevalidatingSync(false);
+		persistPeerSwrSnapshot(nextItems, canMore, nextRawOldest);
+		configRef.current.onInit?.('success', { background: true });
+	}, [
+		clearPrefetchedOlder,
+		evictOnDefinitiveAccessFailure,
+		firstPage,
+		persistPeerSwrSnapshot,
+		processFetchedItems,
+		removePeerSwrSnapshot,
+		setCanFetchNewerSync,
+		setCanFetchOlderSync,
+		setFetchNewerErrorSync,
+		setFetchOlderErrorSync,
+		setItemsSync,
+		setRevalidatingSync,
+		setSyncErrorSync,
+	]);
+
 	const reload = useCallback(async (options?: { keepItems?: boolean }) => {
 		clearPrefetchedOlder();
 		if (!options?.keepItems || error) return init();
+		pendingPeerSwrRevalidateRef.current = false;
+		setRevalidatingSync(false);
 		hydratedIdsRef.current = null;
 		if (fetchingRef.current) return;
 		const generation = requestGenerationRef.current;
@@ -1352,6 +1684,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					if (page.direction === 'older') setCanFetchOlderSync(true);
 					else setCanFetchNewerSync(true);
 				}
+				persistPeerSwrSnapshot(nextVisible, !cfg.noPaging && page.direction === 'older' ? true : canFetchOlderRef.current, rawOldestCursorRef.current);
 				return;
 			}
 		}
@@ -1392,12 +1725,14 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			else setCanFetchNewerSync(true);
 		}
 		unshiftItems(processed, false, !cfg.offsetMode && orderRef.current === 'newest');
+		persistPeerSwrSnapshot();
 	}, [
 		clearPrefetchedOlder,
 		error,
 		evictOnDefinitiveAccessFailure,
 		firstPage,
 		init,
+		persistPeerSwrSnapshot,
 		processFetchedItems,
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
@@ -1408,6 +1743,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		setRevalidatingSync,
 		setSyncErrorSync,
 		timelineTelemetry,
 		unshiftItems,
@@ -2315,6 +2651,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		};
 	}, [historyCacheEnabled, persistHistorySnapshot]);
 
+	useEffect(() => () => {
+		if (!fetchingRef.current && !revalidatingRef.current && !errorRef.current && itemsRef.current.length > 0) {
+			persistPeerSwrSnapshot();
+		}
+	}, [persistPeerSwrSnapshot]);
+
 	useEffect(() => {
 		if (resumed.current) {
 			resumed.current = false;
@@ -2385,6 +2727,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			}
 			return;
 		}
+		if (pendingPeerSwrRevalidateRef.current) {
+			pendingPeerSwrRevalidateRef.current = false;
+			hasRunOrConsumedInitRef.current = true;
+			void revalidatePeerSwr();
+			return;
+		}
 		if (!hasRunOrConsumedInitRef.current && historyCacheEnabled && configRef.current.resume === undefined) {
 			hasRunOrConsumedInitRef.current = true;
 			const liveHKey = getExplicitPakkiHistoryKey();
@@ -2450,6 +2798,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		init,
 		initialDate,
 		order,
+		revalidatePeerSwr,
 		searchQuery,
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
@@ -2475,6 +2824,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		aheadQueueCount: aheadQueueItems.length,
 		aheadQueueItems,
 		fetching,
+		revalidating,
 		moreFetching: fetchingOlder || fetchingNewer,
 		fetchingOlder,
 		autoFetchOlderPaused,
@@ -2485,6 +2835,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		getHasCatchUpGap,
 		getHasTrimmedHead,
 		getFetching,
+		getRevalidating,
 		getHeadCursorId,
 		getRawOldestCursor,
 		getRetrySinceId,

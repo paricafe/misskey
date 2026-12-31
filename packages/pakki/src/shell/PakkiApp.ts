@@ -6,7 +6,8 @@
 import { Suspense, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PakkiHostProvider, PakkiShownRouteProvider } from '../core/host-context.js';
 import { PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen, pakkiPanDistance } from '../core/pakki-motion.js';
-import { cancelPakkiRouteOnHover, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
+import { cancelPakkiRouteOnHover, isPakkiRouteLoaderSettled, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
+import { isPakkiRouteReadySync } from '../pages/shared/lazy-route.js';
 import {
 	getPakkiReactRoutesVersion,
 	matchPakkiReactRoute,
@@ -218,11 +219,27 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 	}, []);
 
 	const matchedReactRoute = matchPakkiReactRoute(snapshot.fullPath);
-	// Defer the path, not the match object which is recreated on every shell update.
 	const targetFullPath = matchedReactRoute?.context.fullPath ?? snapshot.fullPath;
-	const deferredFullPath = useDeferredValue(targetFullPath);
-	const previousReactRoute = matchedReactRoute && !matchedReactRoute.entry.sharedMotion && deferredFullPath !== targetFullPath
-		? matchPakkiReactRoute(deferredFullPath)
+	const committedFullPathRef = useRef(targetFullPath);
+	const lastDeferTokenRef = useRef('');
+	const deferDecisionRef = useRef<{ target: string; defer: boolean; committed: string }>({
+		target: targetFullPath,
+		defer: false,
+		committed: targetFullPath,
+	});
+	if (deferDecisionRef.current.target !== targetFullPath) {
+		const routeReadySync = isPakkiRouteReadySync(matchedReactRoute, isPakkiRouteLoaderSettled);
+		deferDecisionRef.current = {
+			target: targetFullPath,
+			defer: Boolean(matchedReactRoute) && !routeReadySync && targetFullPath !== committedFullPathRef.current,
+			committed: committedFullPathRef.current,
+		};
+	}
+	const shouldDeferTarget = deferDecisionRef.current.defer && targetFullPath !== committedFullPathRef.current;
+	const deferToken = shouldDeferTarget ? `${targetFullPath}\0${deferDecisionRef.current.committed}` : lastDeferTokenRef.current;
+	const deferredToken = useDeferredValue(deferToken);
+	const previousReactRoute = shouldDeferTarget && deferredToken !== deferToken
+		? matchPakkiReactRoute(deferDecisionRef.current.committed)
 		: null;
 	const shownReactRoute = previousReactRoute ?? matchedReactRoute;
 	const shownFullPath = shownReactRoute?.context.fullPath ?? snapshot.fullPath;
@@ -245,8 +262,10 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 	useLayoutEffect(() => {
 		if (!isDeferringRoute) {
 			committedNeedWideRef.current = snapshot.pageNeedWideArea;
+			committedFullPathRef.current = shownFullPath;
+			lastDeferTokenRef.current = deferredToken;
 		}
-	}, [isDeferringRoute, snapshot.pageNeedWideArea]);
+	}, [deferredToken, isDeferringRoute, shownFullPath, snapshot.pageNeedWideArea]);
 	useLayoutEffect(() => {
 		if (!isDeferringRoute && shownFullPath === targetFullPath) {
 			onShownRouteCommit?.(shownFullPath);

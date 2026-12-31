@@ -202,6 +202,7 @@ function PakkiNotePageInner({
 
 	const requestGenRef = useRef(0);
 	const mountedRef = useRef(true);
+	const pleaseLoginAbortRef = useRef<AbortController | null>(null);
 	const cacheBlockedRef = useRef(cacheBlocked);
 	cacheBlockedRef.current = cacheBlocked;
 	const fetchedNoteRef = useRef(fetchedNote);
@@ -212,6 +213,8 @@ function PakkiNotePageInner({
 		return () => {
 			mountedRef.current = false;
 			requestGenRef.current += 1;
+			pleaseLoginAbortRef.current?.abort();
+			pleaseLoginAbortRef.current = null;
 		};
 	}, []);
 
@@ -289,6 +292,8 @@ function PakkiNotePageInner({
 
 	const loadNote = useCallback(async (opts?: { bypassIntentCache?: boolean }) => {
 		if (opts?.bypassIntentCache && retryingSyncRef.current) return;
+		pleaseLoginAbortRef.current?.abort();
+		pleaseLoginAbortRef.current = null;
 		const gen = ++requestGenRef.current;
 		const permanentlyDeleted = isPakkiNotePermanentlyDeleted(noteId);
 		setDeleted(permanentlyDeleted);
@@ -420,9 +425,13 @@ function PakkiNotePageInner({
 			const restrictedByAuthor = (errId != null && SIGNIN_REQUIRED_BY_AUTHOR_IDS.has(errId)) || errCode === 'CONTENT_RESTRICTED_BY_USER';
 			const restrictedByServer = (errId != null && SIGNIN_REQUIRED_BY_SERVER_IDS.has(errId)) || errCode === 'CONTENT_RESTRICTED_BY_SERVER';
 			if (restrictedByAuthor || restrictedByServer) {
+				if (!mountedRef.current || gen !== requestGenRef.current) return;
 				const remoteHost = snapshot?.localHost ?? configHost;
+				const loginAbort = new AbortController();
+				pleaseLoginAbortRef.current = loginAbort;
 				const loggedIn = await bridge?.actions.openPleaseLogin?.({
 					path: '/',
+					signal: loginAbort.signal,
 					message: restrictedByAuthor
 						? pakkiI18n.ts.thisContentsAreMarkedAsSigninRequiredByAuthor
 						: pakkiI18n.ts.signinOrContinueOnRemote,
@@ -431,7 +440,10 @@ function PakkiNotePageInner({
 						url: `https://${remoteHost}/notes/${noteId}`,
 					},
 				});
-				if (!mountedRef.current || gen !== requestGenRef.current) return;
+				if (pleaseLoginAbortRef.current === loginAbort) {
+					pleaseLoginAbortRef.current = null;
+				}
+				if (!mountedRef.current || gen !== requestGenRef.current || loginAbort.signal.aborted) return;
 				if (loggedIn) {
 					void loadNote();
 					return;

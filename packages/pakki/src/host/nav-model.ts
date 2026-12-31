@@ -210,7 +210,7 @@ export function buildNavItems(
 } {
 	if (!currentUser) {
 		const primary: PakkiNavItem[] = [
-			{ id: 'timeline', label: i18n.ts.timeline, icon: 'ti ti-home', to: '/', exact: true },
+			{ id: 'timeline', label: i18n.ts.timeline, icon: 'ti ti-home', to: '/timeline' },
 			{ id: 'explore', label: i18n.ts.explore, icon: 'ti ti-hash', to: '/explore' },
 			{ id: 'search', label: i18n.ts.search, icon: 'ti ti-search', to: '/search' },
 			{ id: 'announcements', label: i18n.ts.announcements, icon: 'ti ti-speakerphone', to: '/announcements' },

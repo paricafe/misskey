@@ -727,6 +727,7 @@ export type PakkiBridgeActions = {
 	openPleaseLogin?: (opts?: {
 		path?: string;
 		message?: string;
+		signal?: AbortSignal;
 		openOnRemote?:
 			| { type: 'lookup'; url: string }
 			| { type: 'web'; path: string }

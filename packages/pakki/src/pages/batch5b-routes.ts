@@ -103,6 +103,7 @@ function AdminRouteHost({
 }
 
 AdminRouteHost.preload = PakkiAdminShell.preload;
+AdminRouteHost.isLoaded = PakkiAdminShell.isLoaded;
 
 const ADMIN_STATIC_CHILD_ROUTES: readonly AdminChildSpec[] = [
 	{

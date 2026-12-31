@@ -113,12 +113,13 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const [haptics] = usePakkiPref('experimental.enableHapticFeedback', true);
 	const nativeSwitch = haptics && supportsPakkiSwitchHaptics();
 
-	const activeFullPath = shownFullPath ?? snapshot.fullPath;
+	const committedFullPath = shownFullPath ?? snapshot.fullPath;
+	const isRoutePending = committedFullPath !== snapshot.fullPath;
 	const fourthRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const fourthIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
 	const fourthLabel = snapshot.user ? i18n.ts.notifications : i18n.ts.announcements;
 	const fourthDot = Boolean(snapshot.user && (snapshot.user.hasUnreadNotification || (snapshot.user.unreadNotificationsCount ?? 0) > 0));
-	const showFab = Boolean(snapshot.user && !shouldHideMobileFab(activeFullPath));
+	const showFab = Boolean(snapshot.user && !shouldHideMobileFab(committedFullPath));
 
 	const fifthRoute = !snapshot.user
 		? '/about'
@@ -140,7 +141,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const tabs: MobileDockTab[] = [
 		{
 			id: 'timeline',
-			route: '/',
+			route: snapshot.user ? '/' : '/timeline',
 			icon: 'ti ti-home',
 			label: i18n.ts.timeline,
 		},
@@ -172,7 +173,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		},
 	];
 
-	const activeIndex = tabs.findIndex((tab) => isDockTabActive(activeFullPath, tab));
+	const activeIndex = tabs.findIndex((tab) => isDockTabActive(snapshot.fullPath, tab));
 	const layoutKey = `${fourthRoute}:${fifthRoute}`;
 	const previous = useRef({ activeIndex, isDockDragging, layoutKey });
 	const highlightedIndex = dragHighlightIndex != null ? dragHighlightIndex : activeIndex;
@@ -230,13 +231,13 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 
 	const activateTab = useCallback((tab: MobileDockTab) => {
 		if (isDockTabActive(snapshot.fullPath, tab)) {
-			if (tab.id === 'timeline' && isTimelinePath(activeFullPath)) {
+			if (!isRoutePending && tab.id === 'timeline' && isTimelinePath(committedFullPath)) {
 				onScrollToTop();
 			}
 			return;
 		}
 		actions.navigate(tab.route, tab.id === 'timeline' ? { mode: 'peer', restoreTimeline: true } : { mode: 'peer' });
-	}, [actions, activeFullPath, onScrollToTop, snapshot.fullPath]);
+	}, [actions, committedFullPath, isRoutePending, onScrollToTop, snapshot.fullPath]);
 
 	const handleDockPointerDown = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
 		if (ev.button !== 0 && ev.pointerType === 'mouse') return;
@@ -453,7 +454,12 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		tabs.map((tab, index) => {
 			const isActive = highlightedIndex === index;
 			const current = activeIndex === index;
-			const className = cx(styles.mobileBottomBtn, isActive && styles.mobileBottomBtnActive);
+			const pending = current && isRoutePending;
+			const className = cx(
+				styles.mobileBottomBtn,
+				isActive && styles.mobileBottomBtnActive,
+				pending && styles.mobileBottomBtnPending,
+			);
 			const icon = h('i', { className: cx(tab.icon, shellStyles.navGlyph, isActive && shellStyles.navGlyphActive) });
 			const content = tab.dot
 				? h('span', { className: shellStyles.navIconWrap },
@@ -467,6 +473,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				return h('label', {
 					key: tab.id,
 					className,
+					'data-pakki-nav-pending': pending ? 'true' : undefined,
 					onPointerEnter: () => prefetchPakkiRouteOnHover(tab.route),
 					onClick: (ev) => {
 						if (ev.target instanceof HTMLInputElement || (!current && isPakkiTouchClick(ev.nativeEvent))) return;
@@ -498,6 +505,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				className,
 				'aria-label': tab.label,
 				'aria-current': current ? 'page' : undefined,
+				'data-pakki-nav-pending': pending ? 'true' : undefined,
 				onPointerEnter: () => prefetchPakkiRouteOnHover(tab.route),
 				onClick: (ev) => {
 					if (haptics && !current && isPakkiTouchClick(ev.nativeEvent)) actions.triggerHaptic?.('confirm');

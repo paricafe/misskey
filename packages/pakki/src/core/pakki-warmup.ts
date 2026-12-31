@@ -53,6 +53,16 @@ let activeApiBusy: ApiBusyMonitor | null = null;
 let unsubscribeApiCount: (() => void) | null = null;
 let unsubscribeNoteDeleted: (() => void) | null = null;
 let bootManaged = false;
+const settledRouteLoaders = new WeakSet<() => Promise<unknown>>();
+
+export function isPakkiRouteLoaderSettled(fn: () => Promise<unknown>): boolean {
+	return settledRouteLoaders.has(fn);
+}
+
+async function runTrackedRouteLoader(loader: () => Promise<unknown>): Promise<void> {
+	await loader();
+	settledRouteLoaders.add(loader);
+}
 
 function mapLegacyPriority(priority: 0 | 1 | 2): Exclude<WarmupPriority, 0> {
 	if (priority === 0) return 1;
@@ -233,9 +243,7 @@ export function prefetchPakkiRoute(fullPath: string): void {
 			group: 'intent:nav',
 			mode: 'once',
 			resource: 'network',
-			run: async () => {
-				await loader();
-			},
+			run: () => runTrackedRouteLoader(loader),
 		});
 	});
 }
@@ -261,9 +269,7 @@ export function prefetchPakkiRouteOnHover(fullPath: string): void {
 			group: 'intent:nav',
 			mode: 'once',
 			resource: 'network',
-			run: async () => {
-				await loader();
-			},
+			run: () => runTrackedRouteLoader(loader),
 		}, 80);
 	});
 }
@@ -290,9 +296,7 @@ export function enqueuePakkiRouteWarmup(fullPath: string, priority: 0 | 1 | 2 = 
 			priority: mapped,
 			mode: 'once',
 			resource: 'network',
-			run: async () => {
-				await loader();
-			},
+			run: () => runTrackedRouteLoader(loader),
 		});
 	});
 }

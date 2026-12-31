@@ -96,8 +96,28 @@
 		color: var(--MI_THEME-fgHighlighted);
 	}
 
+	&.mobileBottomBtnPending {
+		animation: pakkiMobileNavPendingPulse 1.1s ease-in-out infinite;
+	}
+
 	&:has(.mobileDockControl:focus-visible) {
 		outline: 2px solid var(--MI_THEME-accent);
+	}
+}
+
+@keyframes pakkiMobileNavPendingPulse {
+	0%, 100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.52;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mobileBottomBtnPending {
+		animation: none;
+		opacity: 0.72;
 	}
 }
 

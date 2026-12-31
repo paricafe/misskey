@@ -82,6 +82,7 @@ export function PakkiAnnouncementsPage({
 		endpoint: 'announcements',
 		initialLimit: 10,
 		enabled: !resolvedAnnouncementId,
+		peerSwrCacheKey: 'announcements',
 		reloadKey: tab,
 		params: () => ({
 			isActive: tab === 'current',

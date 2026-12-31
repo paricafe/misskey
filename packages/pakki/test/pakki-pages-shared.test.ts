@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import { clearPakkiEntityStore, getPakkiNote, markPakkiNoteDeleted } from '../src/core/entity-store.js';
+import { clearPakkiEntityStore, getPakkiNote, invalidatePakkiTimelineCache, markPakkiNoteDeleted } from '../src/core/entity-store.js';
+import { setAccount } from '../src/runtime/session.js';
+import type { AccountWithToken } from '../src/runtime/session.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
@@ -18,6 +20,8 @@ import {
 	FIRST_FETCH_LIMIT,
 	MAX_ITEMS,
 	MAX_QUEUE_ITEMS,
+	PAKKI_MAX_PEER_SWR_ITEMS,
+	PAKKI_MAX_PEER_SWR_SLOTS,
 	PakkiDateSeparator,
 	PakkiFollowButton,
 	PakkiNotesTimeline,
@@ -28,8 +32,11 @@ import {
 	PakkiUserCardMini,
 	PakkiUserList,
 	SECOND_FETCH_LIMIT,
+	clearPakkiPaginatorHistoryCache,
+	clearPakkiPaginatorPeerSwrCache,
 	computeDateSeparatorPair,
 	decodePathSegment,
+	getPakkiPaginatorPeerSwrEntryCount,
 	isPakkiUserFollowersVisibleForMe,
 	isPakkiUserFollowingVisibleForMe,
 	usePakkiPageMetadata,
@@ -2169,6 +2176,118 @@ describe('PakkiUserCard, PakkiUserCardMini, PakkiFollowButton & PakkiUserList', 
 			expect(calls[1]?.sinceId).toBe('n-100');
 		} finally {
 			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevState, '');
+		}
+	});
+
+	it('caches peerSwrCacheKey snapshots with LRU cap, revalidates silently, prioritizes history cache, and clears on invalidation/account switch', async () => {
+		clearPakkiPaginatorHistoryCache();
+		clearPakkiPaginatorPeerSwrCache();
+		const prevState = window.history.state;
+		setAccount({ id: 'swr-u1', username: 'alice', token: 'tok-1' } as AccountWithToken);
+		try {
+			let resolveReval!: (items: Array<{ id: string }>) => void;
+			let callIdx = 0;
+			let latestHandle!: PakkiPaginatorHandle<{ id: string }>;
+			function SwrProbe({ slot, keyName = 'explore' }: { slot: string; keyName?: string }) {
+				const handle = usePakkiPaginator<{ id: string }>({
+					endpoint: 'notes/featured',
+					peerSwrCacheKey: keyName,
+					params: { slot },
+					initialLimit: 40,
+					fetcher: async () => {
+						callIdx += 1;
+						if (callIdx === 1) {
+							return Array.from({ length: 35 }, (_, i) => ({ id: `s-${String(35 - i).padStart(2, '0')}` }));
+						}
+						return new Promise<Array<{ id: string }>>((resolve) => {
+							resolveReval = resolve;
+						});
+					},
+				});
+				latestHandle = handle;
+				return createElement('div', {
+					'data-fetching': String(handle.fetching),
+					'data-revalidating': String(Boolean(handle.revalidating)),
+					'data-resumed': String(Boolean(handle.resumedFromHistory)),
+					'data-items': handle.items.map((x) => x.id).join(','),
+				});
+			}
+
+			window.history.replaceState({ pakkiKey: '/explore#1', pakkiNavIdx: 1 }, '');
+			const el1 = mount(createElement(SwrProbe, { slot: 'main' }));
+			const root1 = roots.at(-1)!;
+			await flushMicrotasks();
+			expect(latestHandle.items).toHaveLength(35);
+			act(() => {
+				root1.unmount();
+			});
+			expect(getPakkiPaginatorPeerSwrEntryCount()).toBe(1);
+
+			window.history.replaceState({ pakkiKey: '/explore#2', pakkiNavIdx: 2 }, '');
+			const el2 = mount(createElement(SwrProbe, { slot: 'main' }));
+			const root2 = roots.at(-1)!;
+			expect(el2.firstElementChild?.getAttribute('data-fetching')).toBe('false');
+			expect(el2.firstElementChild?.getAttribute('data-revalidating')).toBe('true');
+			expect(el2.firstElementChild?.getAttribute('data-resumed')).toBe('false');
+			expect(latestHandle.items).toHaveLength(PAKKI_MAX_PEER_SWR_ITEMS);
+
+			await act(async () => {
+				resolveReval([{ id: 's-new-1' }, { id: 's-35' }]);
+			});
+			await flushMicrotasks();
+			expect(el2.firstElementChild?.getAttribute('data-revalidating')).toBe('false');
+			expect(el2.firstElementChild?.getAttribute('data-items')).toBe('s-new-1,s-35');
+			act(() => {
+				root2.unmount();
+			});
+
+			window.history.replaceState({ pakkiKey: '/explore#1', pakkiNavIdx: 1 }, '');
+			const elBack = mount(createElement(SwrProbe, { slot: 'main' }));
+			const rootBack = roots.at(-1)!;
+			expect(elBack.firstElementChild?.getAttribute('data-resumed')).toBe('true');
+			expect(elBack.firstElementChild?.getAttribute('data-revalidating')).toBe('false');
+			expect(latestHandle.items).toHaveLength(35);
+			act(() => {
+				rootBack.unmount();
+			});
+
+			for (let i = 0; i < PAKKI_MAX_PEER_SWR_SLOTS + 2; i++) {
+				window.history.replaceState({ pakkiKey: `/explore#lru-${i}`, pakkiNavIdx: 10 + i }, '');
+				const node = mount(createElement(SwrProbe, { slot: `lru-${i}`, keyName: `k-${i}` }));
+				const r = roots.at(-1)!;
+				callIdx = 0;
+				await flushMicrotasks();
+				act(() => {
+					r.unmount();
+				});
+				node.remove();
+			}
+			expect(getPakkiPaginatorPeerSwrEntryCount()).toBe(PAKKI_MAX_PEER_SWR_SLOTS);
+
+			invalidatePakkiTimelineCache();
+			expect(getPakkiPaginatorPeerSwrEntryCount()).toBe(0);
+
+			window.history.replaceState({ pakkiKey: '/explore#acct', pakkiNavIdx: 99 }, '');
+			callIdx = 0;
+			mount(createElement(SwrProbe, { slot: 'acct' }));
+			const rAcct = roots.at(-1)!;
+			await flushMicrotasks();
+			act(() => {
+				rAcct.unmount();
+			});
+			expect(getPakkiPaginatorPeerSwrEntryCount()).toBe(1);
+
+			setAccount({ id: 'swr-u2', username: 'bob', token: 'tok-2' } as AccountWithToken);
+			expect(getPakkiPaginatorPeerSwrEntryCount()).toBe(0);
+
+			el1.remove();
+			el2.remove();
+			elBack.remove();
+		} finally {
+			clearPakkiPaginatorPeerSwrCache();
+			clearPakkiPaginatorHistoryCache();
+			setAccount(null);
 			window.history.replaceState(prevState, '');
 		}
 	});
