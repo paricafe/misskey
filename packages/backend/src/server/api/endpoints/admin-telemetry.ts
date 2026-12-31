@@ -79,7 +79,7 @@ const budgetsSchema = s.obj({
 const versionDiffItemSchema = s.obj({
 	metric: s.str(),
 	label: s.str(),
-	unit: s.en(['ms', 'x1000', 'pct', 'count'] as const),
+	unit: s.en(['ms', 'x1000', 'pct', 'count', 'mb'] as const),
 	stat: s.en(['p75', 'p95', 'rate', 'count'] as const),
 	previous: s.num(),
 	current: s.num(),

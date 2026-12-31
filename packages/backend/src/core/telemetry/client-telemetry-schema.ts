@@ -137,6 +137,8 @@ export const TELEMETRY_OS_FAMILIES = ['ios', 'android', 'macos', 'windows', 'lin
 export const TELEMETRY_BROWSER_FAMILIES = ['safari', 'chrome', 'edge', 'firefox', 'other'] as const;
 export const TELEMETRY_CPU_TIERS = ['<=4', '5-8', '>8', 'unknown'] as const;
 export const TELEMETRY_MEM_TIERS = ['<=2g', '4g', '>=8g', 'unknown'] as const;
+export const TELEMETRY_ORIGIN_TYPES = ['primary', 'mirror'] as const;
+export type TelemetryOriginType = typeof TELEMETRY_ORIGIN_TYPES[number];
 
 export const TELEMETRY_CRASH_ERROR_TYPES = [
 	'TypeError',
@@ -156,17 +158,19 @@ export const RATIO_BIN_BOUNDS = [10, 25, 50, 100, 150, 250, 400, 600, 800, 1000,
 export const MEMORY_BIN_BOUNDS = [16, 32, 64, 128, 256, 384, 512, 768, 1024, 1536, 2048, null] as const;
 
 export type HistogramBinKind = 'latency' | 'interaction' | 'ratio' | 'memory';
-export type ScopeKind = 'route' | 'endpoint' | 'action' | 'cls_region' | 'media' | 'outbox' | 'crash' | 'env_os' | 'env_browser' | 'env_cpu' | 'env_mem' | 'global';
+export type ScopeKind = 'route' | 'endpoint' | 'action' | 'cls_region' | 'media' | 'outbox' | 'crash' | 'env_os' | 'env_browser' | 'env_cpu' | 'env_mem' | 'origin' | 'global';
 
 export interface HistogramMetricSpec {
 	binKind: HistogramBinKind;
 	scopeKind: ScopeKind;
 	maxValue: number;
+	serverOnly?: boolean;
 }
 
 export interface CounterMetricSpec {
 	scopeKind: ScopeKind;
 	maxPerBatch: number;
+	serverOnly?: boolean;
 }
 
 export const HISTOGRAM_METRIC_SPECS = {
@@ -201,6 +205,13 @@ export const HISTOGRAM_METRIC_SPECS = {
 	pwa_handoff_ms: { binKind: 'latency', scopeKind: 'global', maxValue: 60_000 },
 	js_heap_mb: { binKind: 'memory', scopeKind: 'global', maxValue: 16_384 },
 	storage_usage_mb: { binKind: 'memory', scopeKind: 'global', maxValue: 65_536 },
+	origin_boot_ttfb_ms: { binKind: 'latency', scopeKind: 'origin', maxValue: 120_000, serverOnly: true },
+	origin_boot_first_note_ms: { binKind: 'latency', scopeKind: 'origin', maxValue: 120_000, serverOnly: true },
+	origin_cwv_lcp_ms: { binKind: 'latency', scopeKind: 'origin', maxValue: 120_000, serverOnly: true },
+	origin_inp_ms: { binKind: 'interaction', scopeKind: 'origin', maxValue: 60_000, serverOnly: true },
+	origin_api_latency_ms: { binKind: 'latency', scopeKind: 'origin', maxValue: 120_000, serverOnly: true },
+	origin_api_server_ms: { binKind: 'latency', scopeKind: 'origin', maxValue: 120_000, serverOnly: true },
+	origin_api_network_ms: { binKind: 'latency', scopeKind: 'origin', maxValue: 120_000, serverOnly: true },
 } as const satisfies Record<string, HistogramMetricSpec>;
 
 export type HistogramMetricName = keyof typeof HISTOGRAM_METRIC_SPECS;
@@ -260,6 +271,14 @@ export const COUNTER_METRIC_SPECS = {
 	env_browser: { scopeKind: 'env_browser', maxPerBatch: 10 },
 	env_cpu_tier: { scopeKind: 'env_cpu', maxPerBatch: 10 },
 	env_mem_tier: { scopeKind: 'env_mem', maxPerBatch: 10 },
+	origin_batches: { scopeKind: 'origin', maxPerBatch: 1, serverOnly: true },
+	origin_page_starts: { scopeKind: 'origin', maxPerBatch: 10, serverOnly: true },
+	origin_api_total: { scopeKind: 'origin', maxPerBatch: 10_000, serverOnly: true },
+	origin_api_failed: { scopeKind: 'origin', maxPerBatch: 10_000, serverOnly: true },
+	origin_api_timeout: { scopeKind: 'origin', maxPerBatch: 10_000, serverOnly: true },
+	origin_api_retry_obs: { scopeKind: 'origin', maxPerBatch: 10_000, serverOnly: true },
+	origin_api_retried: { scopeKind: 'origin', maxPerBatch: 10_000, serverOnly: true },
+	origin_tl_sync_fail: { scopeKind: 'origin', maxPerBatch: 100, serverOnly: true },
 } as const satisfies Record<string, CounterMetricSpec>;
 
 const RETRY_REASONS = ['gateway', 'timeout', 'network', 'stream'] as const;
@@ -367,6 +386,8 @@ export function normalizeScope(scopeKind: ScopeKind, raw: unknown): string {
 			return CPU_SET.has(s) ? s : 'unknown';
 		case 'env_mem':
 			return MEM_SET.has(s) ? s : 'unknown';
+		case 'origin':
+			return s === 'primary' || s === 'mirror' ? s : 'primary';
 		case 'crash': {
 			const idx = s.lastIndexOf(':');
 			if (idx <= 0) return 'other:Other';
@@ -482,6 +503,7 @@ export function validateAndNormalizeIngestPayload(
 
 			const name = rec.name as HistogramMetricName;
 			const spec = HISTOGRAM_METRIC_SPECS[name];
+			if ('serverOnly' in spec && spec.serverOnly) continue;
 			const bounds = getBinBounds(spec.binKind);
 			const bins = new Array<number>(bounds.length).fill(0);
 
@@ -538,6 +560,7 @@ export function validateAndNormalizeIngestPayload(
 
 			const name = rec.name as keyof typeof COUNTER_METRIC_SPECS;
 			const spec = COUNTER_METRIC_SPECS[name];
+			if ('serverOnly' in spec && spec.serverOnly) continue;
 			if (typeof rec.value !== 'number' || !Number.isFinite(rec.value) || rec.value <= 0) continue;
 
 			const value = Math.min(spec.maxPerBatch, Math.trunc(rec.value));

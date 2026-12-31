@@ -62,12 +62,70 @@ type ExportBundleLike = {
 	versionDiff?: Array<{
 		label?: string;
 		unit?: string;
+		stat?: string;
 		previous?: number;
 		current?: number;
 		deltaPct?: number | null;
 		lowConfidence?: boolean;
 		regressed?: boolean;
 	}>;
+	versionSummaries?: Array<{
+		version?: string;
+		samples?: {
+			pageStarts?: number;
+			footprintPages?: number;
+			apiTotal?: number;
+			lcp?: number;
+			bootFirstNote?: number;
+			jsHeap?: number;
+			storageUsage?: number;
+		};
+		lcp?: QuantileLike;
+		bootFirstNote?: QuantileLike;
+		apiLatency?: QuantileLike;
+		apiServer?: QuantileLike;
+		apiNetwork?: QuantileLike;
+		jsHeapMb?: QuantileLike;
+		storageUsageMb?: QuantileLike;
+		apiTotal?: number;
+		apiErrorRatePct?: number;
+		uiCrashCount?: number;
+		uiCrashRatePer100ApiPct?: number | null;
+		uiCrashRatePer100StartsPct?: number | null;
+	}>;
+	originBreakdown?: {
+		hasOriginData?: boolean;
+		unattributedApiTotal?: number;
+		unattributedLcpSamples?: number;
+		primary?: {
+			batches?: number;
+			pageStarts?: number;
+			bootTtfb?: QuantileLike;
+			bootFirstNote?: QuantileLike;
+			lcp?: QuantileLike;
+			inp?: QuantileLike;
+			apiLatency?: QuantileLike;
+			apiServer?: QuantileLike;
+			apiNetwork?: QuantileLike;
+			apiTotal?: number;
+			apiErrorRatePct?: number;
+			apiRetryRatePct?: number | null;
+		};
+		mirror?: {
+			batches?: number;
+			pageStarts?: number;
+			bootTtfb?: QuantileLike;
+			bootFirstNote?: QuantileLike;
+			lcp?: QuantileLike;
+			inp?: QuantileLike;
+			apiLatency?: QuantileLike;
+			apiServer?: QuantileLike;
+			apiNetwork?: QuantileLike;
+			apiTotal?: number;
+			apiErrorRatePct?: number;
+			apiRetryRatePct?: number | null;
+		};
+	};
 	breakdowns?: FlowDiagnostics & {
 		routes?: Array<{ routeGroup?: string; navSwitch?: QuantileLike; lcp?: QuantileLike; scrollRestoreAborted?: number }>;
 		clsRegions?: Array<{ region?: string; summary?: QuantileLike }>;
@@ -201,7 +259,31 @@ export function formatTelemetryBundleMarkdown(rawBundle: unknown): string {
 		for (const d of b.versionDiff) {
 			const flag = d.regressed ? ' [REGRESSED]' : (d.lowConfidence ? ' [low-n]' : '');
 			const delta = d.deltaPct != null ? `${d.deltaPct >= 0 ? '+' : ''}${d.deltaPct}%` : 'n/a';
-			lines.push(`- ${d.label}: ${d.previous} -> ${d.current} (${delta})${flag}`);
+			const suffix = d.unit === 'mb' ? 'MB' : d.unit === 'ms' ? 'ms' : d.unit === 'pct' ? '%' : '';
+			const statLabel = d.stat && d.unit === 'mb' ? ` (${d.stat.toUpperCase()})` : '';
+			lines.push(`- ${d.label}${statLabel}: ${d.previous}${suffix} -> ${d.current}${suffix} (${delta})${flag}`);
+		}
+		lines.push('');
+	}
+
+	if (b.versionSummaries && b.versionSummaries.length > 0) {
+		lines.push('## Active Version Summaries');
+		for (const v of b.versionSummaries) {
+			const crashRate = v.uiCrashRatePer100ApiPct != null ? `${v.uiCrashRatePer100ApiPct}%/100API` : 'n/a';
+			lines.push(`- ${v.version}: starts=${v.samples?.pageStarts ?? 0}, api=${v.apiTotal ?? 0} (fail=${fmtRate(v.apiErrorRatePct)}, p95=${v.apiLatency?.count ? v.apiLatency.p95 + 'ms' : 'n/a'}, srvP95=${v.apiServer?.count ? v.apiServer.p95 + 'ms' : 'n/a'}), LCP=${fmtQ(v.lcp)}, bootFirstNote=${fmtQ(v.bootFirstNote)}, jsHeap=${fmtQ(v.jsHeapMb, 'MB')}, storage=${fmtQ(v.storageUsageMb, 'MB')}, crashes=${v.uiCrashCount ?? 0} (${crashRate})`);
+		}
+		lines.push('');
+	}
+
+	if (b.originBreakdown?.hasOriginData) {
+		lines.push('## Origin Split (Primary vs Mirror)');
+		for (const key of ['primary', 'mirror'] as const) {
+			const s = b.originBreakdown[key];
+			if (!s) continue;
+			lines.push(`- ${key}: batches=${s.batches ?? 0}, starts=${s.pageStarts ?? 0}, TTFB=${fmtQ(s.bootTtfb)}, bootFirstNote=${fmtQ(s.bootFirstNote)}, LCP=${fmtQ(s.lcp)}, INP=${fmtQ(s.inp)}, API=${fmtQ(s.apiLatency)} (srv=${fmtQ(s.apiServer)}, net=${fmtQ(s.apiNetwork)}), apiTotal=${s.apiTotal ?? 0}, fail=${s.apiTotal ? fmtRate(s.apiErrorRatePct) : 'n/a'}`);
+		}
+		if ((b.originBreakdown.unattributedApiTotal ?? 0) > 0 || (b.originBreakdown.unattributedLcpSamples ?? 0) > 0) {
+			lines.push(`- unattributed (legacy): apiTotal=${b.originBreakdown.unattributedApiTotal ?? 0}, lcpSamples=${b.originBreakdown.unattributedLcpSamples ?? 0}`);
 		}
 		lines.push('');
 	}

@@ -508,8 +508,8 @@ export function PakkiAdminTelemetryPage() {
 						h('tbody', null,
 							versionDiff.items.map((item) => h('tr', { key: item.metric },
 								h('td', null, `${item.label} (${item.stat})`),
-								h('td', null, `${item.previous}${item.unit === 'ms' ? 'ms' : item.unit === 'pct' ? '%' : ''}`),
-								h('td', null, `${item.current}${item.unit === 'ms' ? 'ms' : item.unit === 'pct' ? '%' : ''}`),
+								h('td', null, `${item.previous}${item.unit === 'ms' ? 'ms' : item.unit === 'pct' ? '%' : item.unit === 'mb' ? ' MB' : ''}`),
+								h('td', null, `${item.current}${item.unit === 'ms' ? 'ms' : item.unit === 'pct' ? '%' : item.unit === 'mb' ? ' MB' : ''}`),
 								h('td', null, item.deltaPct == null ? '—' : `${item.deltaPct >= 0 ? '+' : ''}${item.deltaPct}%`),
 								h('td', null, `${item.previousSamples} → ${item.currentSamples}`),
 								h('td', null, item.regressed
@@ -767,6 +767,11 @@ export function PakkiAdminTelemetryPage() {
 	const renderNetworkTab = () => {
 		const net = breakdown?.network as FlowDiagnostics & {
 			apis?: Array<ApiReliability & { endpoint: string; total: number; latency: QuantileSummary; serverMs: QuantileSummary; networkMs: QuantileSummary; failureRatePct: number; dedupRatePct: number }>;
+			origins?: {
+				hasOriginData: boolean;
+				primary: { batches: number; bootTtfb: QuantileSummary; bootFirstNote: QuantileSummary; lcp: QuantileSummary; apiLatency: QuantileSummary; apiServer: QuantileSummary; apiNetwork: QuantileSummary; apiTotal: number; apiErrorRatePct: number };
+				mirror: { batches: number; bootTtfb: QuantileSummary; bootFirstNote: QuantileSummary; lcp: QuantileSummary; apiLatency: QuantileSummary; apiServer: QuantileSummary; apiNetwork: QuantileSummary; apiTotal: number; apiErrorRatePct: number };
+			};
 			websocket?: { connect: QuantileSummary; pongRtt: QuantileSummary; resumeRecover: QuantileSummary; fgDisconnects: number; probeTimeoutReconnects: number };
 			media?: Array<{ group: string; load: QuantileSummary; fails: number; failRatePct: number }>;
 			httpCacheHitRatioX1000?: QuantileSummary;
@@ -822,6 +827,42 @@ export function PakkiAdminTelemetryPage() {
 								h('td', null, causeCounts(a)),
 								h('td', null, `${a.dedupRatePct}%`),
 							)),
+						),
+					),
+				),
+			),
+			net.origins?.hasOriginData && h('div', { className: styles.section },
+				h('div', { className: styles.sectionTitle }, t.originComparison),
+				h('div', { className: styles.tableWrap },
+					h('table', { className: styles.table },
+						h('thead', null,
+							h('tr', null,
+								h('th', null, 'Origin'),
+								h('th', null, 'Batches'),
+								h('th', null, 'TTFB P75'),
+								h('th', null, `${t.bootFirstNote} P75`),
+								h('th', null, 'LCP P75'),
+								h('th', null, `${t.apiLatency} P95`),
+								h('th', null, 'Server P95'),
+								h('th', null, 'Net P95'),
+								h('th', null, t.apiErrorRate),
+							),
+						),
+						h('tbody', null,
+							(['primary', 'mirror'] as const).map((originKey) => {
+								const row = net.origins![originKey];
+								return h('tr', { key: originKey },
+									h('td', null, originKey === 'primary' ? t.originPrimary : t.originMirror),
+									h('td', null, String(row.batches)),
+									h('td', null, fmtMs(row.bootTtfb, 'p75')),
+									h('td', null, fmtMs(row.bootFirstNote, 'p75')),
+									h('td', null, fmtMs(row.lcp, 'p75')),
+									h('td', null, fmtMs(row.apiLatency, 'p95')),
+									h('td', null, fmtMs(row.apiServer, 'p95')),
+									h('td', null, fmtMs(row.apiNetwork, 'p95')),
+									h('td', null, row.apiTotal ? `${row.apiErrorRatePct}% (n=${row.apiTotal})` : '—'),
+								);
+							}),
 						),
 					),
 				),

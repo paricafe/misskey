@@ -105,4 +105,19 @@ describe('AI telemetry export', () => {
 		expect(bundle.versionDiff.find(d => d.metric === 'api_retry_rate')).toBeUndefined();
 		expect(bundle.coverage.missingOrPartial).toEqual(expect.arrayContaining(['runtime', 'pendingClientData']));
 	});
+
+	test('excludes internal origin_* counters from top-level counters and bounds versionSummaries inside MAX_EXPORT_BYTES', () => {
+		const bundle = makeExport([
+			row('api_total', 5),
+			{ ...row('origin_batches', 2), scope: 'mirror' },
+			{ ...row('origin_api_total', 5), scope: 'mirror' },
+		]);
+		expect(bundle.schemaVersion).toBe(2);
+		expect(bundle.counters).not.toHaveProperty('origin_batches');
+		expect(bundle.counters).not.toHaveProperty('origin_api_total');
+		expect(bundle.originBreakdown.hasOriginData).toBe(true);
+		expect(bundle.originBreakdown.mirror).toMatchObject({ batches: 2, apiTotal: 5 });
+		expect(bundle.versionSummaries).toHaveLength(1);
+		expect(bundle.versionSummaries[0].version).toBe('1.0.0');
+	});
 });

@@ -4173,4 +4173,7 @@ _telemetry:
   crashFingerprintsHint: "クライアント・ルート・エラー種別・先頭フレーム単位で集約します（秘匿情報マスク済み、7日間・上位 150 件保持、診断バンドル出力に含まれます）。"
   clearFrontendErrors: "クラッシュ詳細をクリア"
   noCrashFingerprints: "現在の条件に該当するフロントエンドクラッシュ詳細はありません"
+  originComparison: "アクセス元別比較 (本番 / ミラー)"
+  originPrimary: "本番 (Primary)"
+  originMirror: "ミラー (Mirror)"
   refresh: "更新"

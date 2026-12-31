@@ -145,6 +145,7 @@ export function classifySameOriginHostBucket(opts: {
 	origin?: string;
 	referer?: string;
 	host?: string;
+	forwardedHost?: string | string[];
 }): 'primary' | 'mirror' | null {
 	if (!opts.configUrl) return null;
 	let expectedHost: string;
@@ -167,7 +168,7 @@ export function classifySameOriginHostBucket(opts: {
 		}
 	}
 	if (!effectiveHost) {
-		effectiveHost = normalizeValidHost(opts.host);
+		effectiveHost = resolveRequestHost(opts.host, opts.forwardedHost);
 	}
 	if (!effectiveHost) return null;
 	return effectiveHost.toLowerCase() === expectedHost ? 'primary' : 'mirror';

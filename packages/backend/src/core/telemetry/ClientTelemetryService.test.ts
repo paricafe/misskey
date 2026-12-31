@@ -14,7 +14,9 @@ import {
 	buildAiExportBundle,
 	buildClientComparison,
 	buildHardwareProfile,
+	buildOriginBreakdown,
 	buildVersionDiff,
+	buildVersionSummaries,
 	extractOrderedVersions,
 	resolveClientFilterList,
 	type CounterRowLike,
@@ -354,7 +356,7 @@ describe('ClientTelemetryService', () => {
 		};
 
 		const evalCalls: unknown[][] = [];
-		const dbQuery = vi.fn(async () => []);
+		const dbQuery = vi.fn(async (_sql: string, _params?: unknown[]) => []);
 		const meta = { clientTelemetrySampleRate: 1.0, clientTelemetryRetentionDays: 30 };
 		const service = new ClientTelemetryService(
 			{ url: 'https://example.test', version: '2026.12.0-pari.53' } as never,
@@ -403,15 +405,25 @@ describe('ClientTelemetryService', () => {
 		}, { ip: '127.0.0.1', origin: 'https://example.test' });
 
 		expect(ok).toEqual({ accepted: true, histograms: 0, counters: 3 });
-		expect(dirtySet.size).toBe(3);
+		expect(dirtySet.size).toBe(7);
 		expect(pipeOps.filter(op => op.op === 'sadd')).toHaveLength(1);
 
 		const flushed = await service.flushRedisToDb();
-		expect(flushed).toEqual({ histogramsFlushed: 0, countersFlushed: 3 });
+		expect(flushed).toEqual({ histogramsFlushed: 0, countersFlushed: 7 });
 		expect(dirtySet.size).toBe(0);
-		// Verify ARGV[1] (args[2] after numKeys) equals the unprefixed key
 		expect(evalCalls[0]?.[3]).toBe(evalCalls[0]?.[1]);
-		expect(dbQuery).toHaveBeenCalledTimes(3);
+		expect(dbQuery).toHaveBeenCalledTimes(7);
+		const flushedOriginMetrics = dbQuery.mock.calls
+			.map((call) => call[1] as unknown[])
+			.filter((params) => String(params[3]).startsWith('origin_'))
+			.map((params) => `${String(params[3])}:${String(params[4])}:${String(params[7])}`)
+			.sort();
+		expect(flushedOriginMetrics).toEqual([
+			'origin_api_retried:primary:1',
+			'origin_api_retry_obs:primary:4',
+			'origin_api_total:primary:4',
+			'origin_batches:primary:1',
+		]);
 
 		meta.clientTelemetrySampleRate = 0;
 		const disabled = await service.ingest({ schemaVersion: 1 }, { origin: 'https://example.test' });
@@ -774,5 +786,173 @@ describe('ClientTelemetryService', () => {
 			'ingest.accepted.mirror',
 			'ingest.accepted.mirror',
 		]);
+	});
+
+	test('drops client-spoofed server-only origin metrics on ingest validation', () => {
+		const res = validateAndNormalizeIngestPayload({
+			schemaVersion: 1,
+			ctx: { client: 'classic-web-pc', version: '2026.12.1-pari.8', platform: 'desktop-chromium', netClass: 'fast' },
+			histograms: [
+				{ name: 'origin_cwv_lcp_ms', scope: 'mirror', bins: { '500': 10 }, sum: 5000, max: 500 },
+				{ name: 'cwv_lcp_ms', scope: 'timeline:home', bins: { '1200': 1 }, sum: 1000, max: 1000 },
+			],
+			counters: [
+				{ name: 'origin_batches', scope: 'mirror', value: 1 },
+				{ name: 'api_total', scope: 'notes/timeline', value: 2 },
+			],
+		});
+		expect(res).not.toBeNull();
+		expect(res!.histograms.map((h) => h.name)).toEqual(['cwv_lcp_ms']);
+		expect(res!.counters.map((c) => c.name)).toEqual(['api_total']);
+		expect(res!.droppedEntries).toBe(2);
+	});
+
+	test('compares js_heap_mb and storage_usage_mb P75/P95 in buildVersionDiff and builds Top-6 active versionSummaries', () => {
+		const now = new Date('2026-12-31T06:00:00Z');
+		const memBins = (idx: number, count = 40) => {
+			const bins = new Array<number>(MEMORY_BIN_BOUNDS.length).fill(0);
+			bins[idx] = count;
+			return bins;
+		};
+		const latBins = (idx: number, count = 40) => {
+			const bins = new Array<number>(LATENCY_BIN_BOUNDS.length).fill(0);
+			bins[idx] = count;
+			return bins;
+		};
+		const makeHist = (version: string, metric: string, scope: string, bins: number[], count: number, sum: number, max: number): HistogramRowLike => ({
+			bucketHour: now, client: 'classic-web-pc', version, metric, scope, platform: 'desktop-chromium', netClass: 'fast',
+			sampleCount: count, valueSum: sum, valueMax: max, bins,
+		});
+		const makeCnt = (version: string, metric: string, scope: string, totalCount: number): CounterRowLike => ({
+			bucketHour: now, client: 'classic-web-pc', version, metric, scope, platform: 'desktop-chromium', netClass: 'fast', totalCount,
+		});
+
+		const histRows: HistogramRowLike[] = [
+			makeHist('2026.12.1-pari.3', 'js_heap_mb', 'global', memBins(3), 40, 4000, 128),
+			makeHist('2026.12.1-pari.8', 'js_heap_mb', 'global', memBins(5), 40, 14000, 384),
+			makeHist('2026.12.1-pari.3', 'storage_usage_mb', 'global', memBins(2), 40, 2000, 64),
+			makeHist('2026.12.1-pari.8', 'storage_usage_mb', 'global', memBins(4), 40, 8000, 256),
+			makeHist('2026.12.1-pari.6', 'cwv_lcp_ms', 'timeline:home', latBins(6), 50, 50000, 1200),
+			makeHist('2026.12.1-pari.6', 'js_heap_mb', 'global', memBins(4), 40, 9000, 256),
+			makeHist('2026.12.1-pari.6', 'origin_cwv_lcp_ms', 'mirror', latBins(7), 20, 32000, 1900),
+		];
+		const cntRows: CounterRowLike[] = [
+			makeCnt('2026.12.1-pari.3', 'api_total', 'notes/timeline', 500),
+			makeCnt('2026.12.1-pari.8', 'api_total', 'notes/timeline', 600),
+			makeCnt('2026.12.1-pari.6', 'api_total', 'notes/timeline', 450),
+			makeCnt('2026.12.1-pari.6', 'env_os', 'macos', 100),
+			makeCnt('2026.12.1-pari.6', 'ui_crash', 'timeline:home:TypeError', 3),
+			makeCnt('2026.12.1-pari.6', 'origin_batches', 'mirror', 12),
+			makeCnt('2026.12.1-pari.6', 'origin_api_total', 'mirror', 200),
+			makeCnt('2026.12.1-pari.7', 'api_total', 'notes/timeline', 300),
+			makeCnt('2026.12.1-pari.5', 'api_total', 'notes/timeline', 250),
+			makeCnt('2026.12.1-pari.4', 'api_total', 'notes/timeline', 200),
+			makeCnt('2026.12.1-pari.2', 'api_total', 'notes/timeline', 10),
+			makeCnt('2026.12.1-pari.1', 'api_total', 'notes/timeline', 5),
+		];
+
+		const diff = buildVersionDiff(histRows, cntRows, '2026.12.1-pari.8', '2026.12.1-pari.3');
+		for (const metric of ['js_heap_mb', 'js_heap_mb_p95', 'storage_usage_mb', 'storage_usage_mb_p95']) {
+			const item = diff.find((d) => d.metric === metric);
+			expect(item).toMatchObject({ unit: 'mb', regressed: true, lowConfidence: false });
+		}
+
+		const bundle = buildAiExportBundle({
+			filters: { range: '7d' },
+			from: new Date(now.getTime() - 7 * 86_400_000),
+			to: now,
+			currentVersion: '2026.12.1-pari.8',
+			previousVersion: '2026.12.1-pari.3',
+			histRows,
+			cntRows,
+		});
+		expect(bundle.schemaVersion).toBe(2);
+		expect(bundle.anomalies.some((a) => a.metric === 'js_heap_mb' && a.detail.includes('MB'))).toBe(true);
+		expect(bundle.versionSummaries).toHaveLength(6);
+		const summaryVersions = bundle.versionSummaries.map((v) => v.version);
+		expect(summaryVersions).toContain('2026.12.1-pari.8');
+		expect(summaryVersions).toContain('2026.12.1-pari.3');
+		expect(summaryVersions).toContain('2026.12.1-pari.6');
+		expect(summaryVersions).not.toContain('2026.12.1-pari.1');
+		expect(summaryVersions).not.toContain('2026.12.1-pari.2');
+		const pari6 = bundle.versionSummaries.find((v) => v.version === '2026.12.1-pari.6')!;
+		expect(pari6.samples).toMatchObject({ pageStarts: 100, apiTotal: 450, lcp: 50, jsHeap: 40 });
+		expect(pari6.uiCrashRatePer100ApiPct).toBe(0.67);
+		expect(pari6.uiCrashRatePer100StartsPct).toBe(3);
+		expect(pari6.byOrigin?.mirror).toMatchObject({ batches: 12, apiTotal: 200 });
+		expect(bundle.versionSummaries.find((v) => v.version === '2026.12.1-pari.8')!.byOrigin).toBeNull();
+		expect(buildVersionSummaries([], []).length).toBe(0);
+	});
+
+	test('aggregates primary and mirror origin metrics safely with legacy rows lacking origin data', async () => {
+		const recordedKeys: string[] = [];
+		const makePipe = () => {
+			const ops: Array<{ op: string; args: unknown[] }> = [];
+			const p: any = {
+				incr: (...args: unknown[]) => { ops.push({ op: 'incr', args }); return p; },
+				incrby: (...args: unknown[]) => { ops.push({ op: 'incrby', args }); recordedKeys.push(String(args[0])); return p; },
+				hincrby: (...args: unknown[]) => { ops.push({ op: 'hincrby', args }); recordedKeys.push(String(args[0])); return p; },
+				expire: (...args: unknown[]) => { ops.push({ op: 'expire', args }); return p; },
+				sadd: (...args: unknown[]) => { ops.push({ op: 'sadd', args }); return p; },
+				eval: (...args: unknown[]) => { ops.push({ op: 'eval', args }); return p; },
+				exec: async () => ops[0]?.op === 'incr'
+					? [[null, 1], [null, 1], [null, 1], [null, 1]]
+					: ops.map(() => [null, 'OK']),
+			};
+			return p;
+		};
+		const service = new ClientTelemetryService(
+			{ url: 'https://pari.cafe', version: '2026.12.1-pari.8' } as never,
+			{ pipeline: makePipe } as never,
+			{ query: vi.fn() } as never,
+			{} as never,
+			{} as never,
+			{ fetch: async () => ({ clientTelemetrySampleRate: 1.0, clientTelemetryRetentionDays: 30 }) } as never,
+			{ getLogger: () => ({ warn: vi.fn(), info: vi.fn() }) } as never,
+		);
+
+		await service.ingest({
+			schemaVersion: 1,
+			ctx: { client: 'classic-web-pc', version: '2026.12.1-pari.8', platform: 'desktop-chromium', netClass: 'medium' },
+			histograms: [
+				{ name: 'api_latency_ms', scope: 'notes/timeline', bins: { '200': 2 }, sum: 300, max: 180 },
+				{ name: 'api_latency_ms', scope: 'users/show', bins: { '300': 1 }, sum: 250, max: 250 },
+				{ name: 'cwv_lcp_ms', scope: 'timeline:home', bins: { '2000': 1 }, sum: 1800, max: 1800 },
+			],
+			counters: [
+				{ name: 'env_os', scope: 'macos', value: 1 },
+				{ name: 'api_total', scope: 'notes/timeline', value: 3 },
+				{ name: 'tl_sync_fail', scope: 'global', value: 1 },
+			],
+		}, { ip: '10.0.1.1', forwardedHost: 'pari.icu, edge.local', protocol: 'https' });
+
+		const mirrorLatencyKeys = [...new Set(recordedKeys.filter((k) => k.includes('|origin_api_latency_ms|mirror|')))];
+		expect(mirrorLatencyKeys).toHaveLength(1);
+		expect(recordedKeys.some((k) => k.includes('|origin_cwv_lcp_ms|mirror|'))).toBe(true);
+		expect(recordedKeys.some((k) => k.includes('|origin_batches|mirror|'))).toBe(true);
+		expect(recordedKeys.some((k) => k.includes('|origin_page_starts|mirror|'))).toBe(true);
+		expect(recordedKeys.some((k) => k.includes('|origin_api_total|mirror|'))).toBe(true);
+		expect(recordedKeys.some((k) => k.includes('|origin_tl_sync_fail|mirror|'))).toBe(true);
+
+		const now = new Date('2026-12-31T06:00:00Z');
+		const legacyOnly = buildOriginBreakdown([], [
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.1-pari.3', metric: 'api_total', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 50 },
+		]);
+		expect(legacyOnly.hasOriginData).toBe(false);
+		expect(legacyOnly.unattributedApiTotal).toBe(50);
+
+		const mixed = buildOriginBreakdown([
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.1-pari.8', metric: 'cwv_lcp_ms', scope: 'timeline:home', platform: 'desktop-chromium', netClass: 'fast', sampleCount: 3, valueSum: 6000, valueMax: 2500, bins: new Array(LATENCY_BIN_BOUNDS.length).fill(0).map((_, i) => (i === 7 ? 3 : 0)) },
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.1-pari.8', metric: 'origin_cwv_lcp_ms', scope: 'primary', platform: 'desktop-chromium', netClass: 'fast', sampleCount: 1, valueSum: 1500, valueMax: 1500, bins: new Array(LATENCY_BIN_BOUNDS.length).fill(0).map((_, i) => (i === 7 ? 1 : 0)) },
+		], [
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.1-pari.8', metric: 'api_total', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 10 },
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.1-pari.8', metric: 'origin_api_total', scope: 'primary', platform: 'desktop-chromium', netClass: 'fast', totalCount: 6 },
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.1-pari.8', metric: 'origin_batches', scope: 'primary', platform: 'desktop-chromium', netClass: 'fast', totalCount: 2 },
+		]);
+		expect(mixed.hasOriginData).toBe(true);
+		expect(mixed.unattributedApiTotal).toBe(4);
+		expect(mixed.unattributedLcpSamples).toBe(2);
+		expect(mixed.primary.batches).toBe(2);
+		expect(mixed.mirror.batches).toBe(0);
 	});
 });

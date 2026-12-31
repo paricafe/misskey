@@ -19,7 +19,7 @@ type Rows = { histRows: HistogramRowLike[]; cntRows: CounterRowLike[] };
 
 function summarizeRows({ histRows, cntRows }: Rows) {
 	const headline = buildHealthHeadline(histRows, cntRows);
-	const counters = sumCounters(cntRows);
+	const counters = sumCounters(cntRows, (r) => !r.metric.startsWith('origin_'));
 	const { apiLatency, apiServer, apiNetwork, bootFirstNote, inp, lcp } = headline;
 	return {
 		api: apiCounts(counters), counters,
@@ -111,7 +111,7 @@ export function createDiagnosticExport(bundle: Bundle, data: Rows & {
 	}
 	const clientTrend = [...byTime].sort(([a], [b]) => a - b)
 		.map(([bucket, rows]) => ({ bucket: new Date(bucket).toISOString(), observedHours: hours.get(bucket)?.size, ...summarizeRows(rows) }));
-	const counters = sumCounters(cntRows);
+	const counters = sumCounters(cntRows, (r) => !r.metric.startsWith('origin_'));
 	const { serverErrors, crashFingerprints, api } = bundle.breakdowns;
 	const apiByClient = [...byClient].flatMap(([client, rows]) =>
 		buildNetworkBreakdown(rows.histRows, rows.cntRows).apis.map(({ latency, serverMs, networkMs, ...counts }) => ({
@@ -153,7 +153,7 @@ export function createDiagnosticExport(bundle: Bundle, data: Rows & {
 			missingOrPartial: missing,
 		},
 		interpretation: {
-			scope: 'Client filters apply to client data and frontend crashes. Runtime and server errors are instance-wide. Release comparisons use both versions.',
+			scope: 'Client filters apply to client data and frontend crashes. Runtime and server errors are instance-wide. Release comparisons and versionSummaries use all available versions (up to 6 active versions, pinning current/previous). originBreakdown splits primary vs mirror using server-observed Host/Origin/Referer without DB migrations; legacy rows without origin_* metrics appear in unattributed counts.',
 			time: 'UTC bucket starts, last bucket may be incomplete. Absent buckets or zero samples mean no observations. Error fingerprints have independent retention.',
 			retry: 'Logical requests. retryRatePct = retried / retrySampleCount * 100, excluding legacy and overflow. retries counts attempts. firstRetryCause counts one cause per retried request. recoveryRatePct uses retried as denominator.',
 			api: 'Failure includes network, timeout, HTTP 5xx and invalid response. Ordinary 4xx excluded. 429 is a 4xx subset. Causes can overlap. Server counts HTTP attempts separately. Network latency is resource duration minus app time, when available.',
@@ -198,6 +198,7 @@ export function createDiagnosticExport(bundle: Bundle, data: Rows & {
 		trim('runtime.trend', runtime?.trend, keep);
 		trim('clientTrend', clientTrend, keep);
 		trim('interactionByRoute', result.breakdowns.interactionByRoute, keep);
+		trim('versionSummaries', result.versionSummaries, Math.min(keep, 6));
 	}
 	return result;
 }

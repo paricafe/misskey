@@ -12,12 +12,14 @@ import {
 	TELEMETRY_BUDGETS,
 	TELEMETRY_CLIENTS,
 	TELEMETRY_MOBILE_CLIENTS,
+	TELEMETRY_ORIGIN_TYPES,
 	TELEMETRY_PC_CLIENTS,
 	type CounterMetricName,
 	type HistogramMetricName,
 	type QuantileSummary,
 	type TelemetryClient,
 	type TelemetryNetClass,
+	type TelemetryOriginType,
 	type TelemetryPlatform,
 } from './client-telemetry-schema.js';
 import type { ServerErrorSummary } from './ServerErrorTelemetryService.js';
@@ -276,7 +278,7 @@ export function buildHealthHeadline(
 export interface VersionDiffItem {
 	metric: string;
 	label: string;
-	unit: 'ms' | 'x1000' | 'pct' | 'count';
+	unit: 'ms' | 'x1000' | 'pct' | 'count' | 'mb';
 	stat: 'p75' | 'p95' | 'rate' | 'count';
 	previous: number;
 	current: number;
@@ -298,10 +300,10 @@ export function buildVersionDiff(
 	const curr = buildHealthHeadline(histRows, cntRows, (r) => r.version === currentVersion);
 	const prev = buildHealthHeadline(histRows, cntRows, (r) => r.version === previousVersion);
 
-	const latencyItems: Array<{
+	const quantileItems: Array<{
 		metric: string;
 		label: string;
-		unit: 'ms' | 'x1000';
+		unit: 'ms' | 'x1000' | 'mb';
 		stat: 'p75' | 'p95';
 		prevSummary: QuantileSummary;
 		currSummary: QuantileSummary;
@@ -315,9 +317,13 @@ export function buildVersionDiff(
 		{ metric: 'inp_ms', label: 'INP', unit: 'ms', stat: 'p75', prevSummary: prev.inp, currSummary: curr.inp, thresholdPct: 15, minDeltaAbs: 16 },
 		{ metric: 'api_latency_ms', label: 'API Latency', unit: 'ms', stat: 'p95', prevSummary: prev.apiLatency, currSummary: curr.apiLatency, thresholdPct: 15, minDeltaAbs: 25 },
 		{ metric: 'api_server_ms', label: 'API Server Time', unit: 'ms', stat: 'p95', prevSummary: prev.apiServer, currSummary: curr.apiServer, thresholdPct: 15, minDeltaAbs: 25 },
+		{ metric: 'js_heap_mb', label: 'JS Heap', unit: 'mb', stat: 'p75', prevSummary: prev.jsHeapMb, currSummary: curr.jsHeapMb, thresholdPct: 20, minDeltaAbs: 16 },
+		{ metric: 'js_heap_mb_p95', label: 'JS Heap', unit: 'mb', stat: 'p95', prevSummary: prev.jsHeapMb, currSummary: curr.jsHeapMb, thresholdPct: 20, minDeltaAbs: 32 },
+		{ metric: 'storage_usage_mb', label: 'Storage Usage', unit: 'mb', stat: 'p75', prevSummary: prev.storageUsageMb, currSummary: curr.storageUsageMb, thresholdPct: 25, minDeltaAbs: 16 },
+		{ metric: 'storage_usage_mb_p95', label: 'Storage Usage', unit: 'mb', stat: 'p95', prevSummary: prev.storageUsageMb, currSummary: curr.storageUsageMb, thresholdPct: 25, minDeltaAbs: 32 },
 	];
 
-	const items: VersionDiffItem[] = latencyItems.map((entry) => {
+	const items: VersionDiffItem[] = quantileItems.map((entry) => {
 		const prevVal = entry.stat === 'p95' ? entry.prevSummary.p95 : entry.prevSummary.p75;
 		const currVal = entry.stat === 'p95' ? entry.currSummary.p95 : entry.currSummary.p75;
 		const deltaPct = computeDeltaPct(prevVal, currVal);
@@ -687,6 +693,7 @@ export function buildNetworkBreakdown(
 	return {
 		apis,
 		api: apiCounts(totals),
+		origins: buildOriginBreakdown(histRows, cntRows),
 		timeline,
 		uploads,
 		websocket,
@@ -694,6 +701,287 @@ export function buildNetworkBreakdown(
 		httpCacheHitRatioX1000,
 		pwaHandoff,
 	};
+}
+
+export const MAX_ACTIVE_VERSION_SUMMARIES = 6;
+
+export interface OriginSliceSummary {
+	originType: TelemetryOriginType;
+	batches: number;
+	pageStarts: number;
+	bootTtfb: QuantileSummary;
+	bootFirstNote: QuantileSummary;
+	lcp: QuantileSummary;
+	inp: QuantileSummary;
+	apiLatency: QuantileSummary;
+	apiServer: QuantileSummary;
+	apiNetwork: QuantileSummary;
+	apiTotal: number;
+	apiFailed: number;
+	apiTimeouts: number;
+	apiErrorRatePct: number;
+	apiRetrySampleCount: number;
+	apiRetried: number;
+	apiRetryRatePct: number | null;
+	tlSyncFailCount: number;
+}
+
+export interface TelemetryOriginBreakdown {
+	hasOriginData: boolean;
+	unattributedApiTotal: number;
+	unattributedLcpSamples: number;
+	primary: OriginSliceSummary;
+	mirror: OriginSliceSummary;
+}
+
+function buildOriginSlice(
+	histRows: readonly HistogramRowLike[],
+	cntRows: readonly CounterRowLike[],
+	originType: TelemetryOriginType,
+): OriginSliceSummary {
+	const match = (r: { scope: string }) => r.scope === originType;
+	const batches = sumCounterRows(cntRows, 'origin_batches', match);
+	const pageStarts = sumCounterRows(cntRows, 'origin_page_starts', match);
+	const apiTotal = sumCounterRows(cntRows, 'origin_api_total', match);
+	const apiFailed = sumCounterRows(cntRows, 'origin_api_failed', match);
+	const apiTimeouts = sumCounterRows(cntRows, 'origin_api_timeout', match);
+	const apiRetrySampleCount = sumCounterRows(cntRows, 'origin_api_retry_obs', match);
+	const apiRetried = Math.min(apiRetrySampleCount, sumCounterRows(cntRows, 'origin_api_retried', match));
+	const tlSyncFailCount = sumCounterRows(cntRows, 'origin_tl_sync_fail', match);
+	return {
+		originType,
+		batches,
+		pageStarts,
+		bootTtfb: summarizeHistogramRows(histRows, 'origin_boot_ttfb_ms', match),
+		bootFirstNote: summarizeHistogramRows(histRows, 'origin_boot_first_note_ms', match),
+		lcp: summarizeHistogramRows(histRows, 'origin_cwv_lcp_ms', match),
+		inp: summarizeHistogramRows(histRows, 'origin_inp_ms', match),
+		apiLatency: summarizeHistogramRows(histRows, 'origin_api_latency_ms', match),
+		apiServer: summarizeHistogramRows(histRows, 'origin_api_server_ms', match),
+		apiNetwork: summarizeHistogramRows(histRows, 'origin_api_network_ms', match),
+		apiTotal,
+		apiFailed,
+		apiTimeouts,
+		apiErrorRatePct: roundPct(apiFailed, apiTotal),
+		apiRetrySampleCount,
+		apiRetried,
+		apiRetryRatePct: apiRetrySampleCount > 0 ? roundPct(apiRetried, apiRetrySampleCount) : null,
+		tlSyncFailCount,
+	};
+}
+
+function hasSliceData(slice: OriginSliceSummary): boolean {
+	return slice.batches > 0
+		|| slice.pageStarts > 0
+		|| slice.apiTotal > 0
+		|| slice.bootTtfb.count > 0
+		|| slice.bootFirstNote.count > 0
+		|| slice.lcp.count > 0
+		|| slice.inp.count > 0
+		|| slice.apiLatency.count > 0
+		|| slice.apiServer.count > 0
+		|| slice.apiNetwork.count > 0
+		|| slice.tlSyncFailCount > 0;
+}
+
+export function buildOriginBreakdown(
+	histRows: readonly HistogramRowLike[],
+	cntRows: readonly CounterRowLike[],
+): TelemetryOriginBreakdown {
+	const primary = buildOriginSlice(histRows, cntRows, 'primary');
+	const mirror = buildOriginSlice(histRows, cntRows, 'mirror');
+	const overallTotals = sumCounters(cntRows, (r) => !r.metric.startsWith('origin_'));
+	const overallApiTotal = apiCounts(overallTotals).total;
+	const overallLcpCount = summarizeHistogramRows(histRows, 'cwv_lcp_ms').count;
+	return {
+		hasOriginData: hasSliceData(primary) || hasSliceData(mirror),
+		unattributedApiTotal: Math.max(0, overallApiTotal - (primary.apiTotal + mirror.apiTotal)),
+		unattributedLcpSamples: Math.max(0, overallLcpCount - (primary.lcp.count + mirror.lcp.count)),
+		primary,
+		mirror,
+	};
+}
+
+export interface VersionOriginSnapshot {
+	batches: number;
+	lcpP75Ms: number | null;
+	bootFirstNoteP75Ms: number | null;
+	apiLatencyP95Ms: number | null;
+	apiServerP95Ms: number | null;
+	apiNetworkP95Ms: number | null;
+	apiTotal: number;
+	apiErrorRatePct: number;
+}
+
+export interface VersionSummaryItem {
+	version: string;
+	firstBucket: string | null;
+	lastBucket: string | null;
+	samples: {
+		pageStarts: number;
+		footprintPages: number;
+		apiTotal: number;
+		lcp: number;
+		bootFirstNote: number;
+		jsHeap: number;
+		storageUsage: number;
+	};
+	lcp: QuantileSummary;
+	bootFirstNote: QuantileSummary;
+	apiLatency: QuantileSummary;
+	apiServer: QuantileSummary;
+	apiNetwork: QuantileSummary;
+	inp: QuantileSummary;
+	clsX1000: QuantileSummary;
+	jsHeapMb: QuantileSummary;
+	storageUsageMb: QuantileSummary;
+	apiTotal: number;
+	apiErrorRatePct: number;
+	apiRetryRatePct: number | null;
+	uiCrashCount: number;
+	uiCrashRatePer100ApiPct: number | null;
+	uiCrashRatePer100StartsPct: number | null;
+	byOrigin: Record<TelemetryOriginType, VersionOriginSnapshot> | null;
+}
+
+function toVersionOriginSnapshot(slice: OriginSliceSummary): VersionOriginSnapshot {
+	return {
+		batches: slice.batches,
+		lcpP75Ms: slice.lcp.count > 0 ? slice.lcp.p75 : null,
+		bootFirstNoteP75Ms: slice.bootFirstNote.count > 0 ? slice.bootFirstNote.p75 : null,
+		apiLatencyP95Ms: slice.apiLatency.count > 0 ? slice.apiLatency.p95 : null,
+		apiServerP95Ms: slice.apiServer.count > 0 ? slice.apiServer.p95 : null,
+		apiNetworkP95Ms: slice.apiNetwork.count > 0 ? slice.apiNetwork.p95 : null,
+		apiTotal: slice.apiTotal,
+		apiErrorRatePct: slice.apiErrorRatePct,
+	};
+}
+
+export function buildVersionSummaries(
+	histRows: readonly HistogramRowLike[],
+	cntRows: readonly CounterRowLike[],
+	opts: {
+		currentVersion?: string | null;
+		previousVersion?: string | null;
+		limit?: number;
+	} = {},
+): VersionSummaryItem[] {
+	const limit = Math.max(1, opts.limit ?? MAX_ACTIVE_VERSION_SUMMARIES);
+	const ordered = extractOrderedVersions(histRows, cntRows, opts.currentVersion ?? undefined);
+	if (ordered.length === 0) return [];
+
+	const histByVer = new Map<string, HistogramRowLike[]>();
+	for (const r of histRows) {
+		if (!r.version || r.version === 'other') continue;
+		const list = histByVer.get(r.version);
+		if (list) list.push(r);
+		else histByVer.set(r.version, [r]);
+	}
+	const cntByVer = new Map<string, CounterRowLike[]>();
+	for (const r of cntRows) {
+		if (!r.version || r.version === 'other') continue;
+		const list = cntByVer.get(r.version);
+		if (list) list.push(r);
+		else cntByVer.set(r.version, [r]);
+	}
+
+	const orderIndex = new Map(ordered.map((v, i) => [v, i]));
+	let selectedVersions = ordered;
+	if (ordered.length > limit) {
+		const picked = new Set<string>();
+		for (const pinned of [opts.currentVersion, opts.previousVersion]) {
+			if (pinned && orderIndex.has(pinned) && picked.size < limit) {
+				picked.add(pinned);
+			}
+		}
+		const scored = ordered
+			.filter((v) => !picked.has(v))
+			.map((v) => {
+				const vHist = histByVer.get(v) ?? [];
+				const vCnt = cntByVer.get(v) ?? [];
+				const headline = buildHealthHeadline(vHist, vCnt);
+				let histSampleTotal = 0;
+				for (const r of vHist) {
+					if (!r.metric.startsWith('origin_')) histSampleTotal += r.sampleCount;
+				}
+				let counterEventTotal = 0;
+				for (const r of vCnt) {
+					if (!r.metric.startsWith('origin_')) counterEventTotal += r.totalCount;
+				}
+				const score = headline.apiTotal
+					+ headline.lcp.count
+					+ headline.bootFirstNote.count
+					+ headline.jsHeapMb.count
+					+ histSampleTotal
+					+ counterEventTotal;
+				return { version: v, score, idx: orderIndex.get(v) ?? Number.MAX_SAFE_INTEGER };
+			})
+			.sort((a, b) => b.score - a.score || a.idx - b.idx);
+		for (const item of scored) {
+			if (picked.size >= limit) break;
+			picked.add(item.version);
+		}
+		selectedVersions = ordered.filter((v) => picked.has(v));
+	}
+
+	return selectedVersions.map((version) => {
+		const vHist = histByVer.get(version) ?? [];
+		const vCnt = cntByVer.get(version) ?? [];
+		const headline = buildHealthHeadline(vHist, vCnt);
+		const totals = sumCounters(vCnt, (r) => !r.metric.startsWith('origin_'));
+		const pageStarts = totals.env_os ?? 0;
+		const footprintPages = totals.perf_sampled ?? 0;
+		let minTime = Number.POSITIVE_INFINITY;
+		let maxTime = Number.NEGATIVE_INFINITY;
+		for (const r of vHist) {
+			const t = r.bucketHour.getTime();
+			if (t < minTime) minTime = t;
+			if (t > maxTime) maxTime = t;
+		}
+		for (const r of vCnt) {
+			const t = r.bucketHour.getTime();
+			if (t < minTime) minTime = t;
+			if (t > maxTime) maxTime = t;
+		}
+		const origins = buildOriginBreakdown(vHist, vCnt);
+		const byOrigin = origins.hasOriginData
+			? Object.fromEntries(TELEMETRY_ORIGIN_TYPES.map((originType) => [
+				originType,
+				toVersionOriginSnapshot(origins[originType]),
+			])) as Record<TelemetryOriginType, VersionOriginSnapshot>
+			: null;
+
+		return {
+			version,
+			firstBucket: Number.isFinite(minTime) ? new Date(minTime).toISOString() : null,
+			lastBucket: Number.isFinite(maxTime) ? new Date(maxTime).toISOString() : null,
+			samples: {
+				pageStarts,
+				footprintPages,
+				apiTotal: headline.apiTotal,
+				lcp: headline.lcp.count,
+				bootFirstNote: headline.bootFirstNote.count,
+				jsHeap: headline.jsHeapMb.count,
+				storageUsage: headline.storageUsageMb.count,
+			},
+			lcp: headline.lcp,
+			bootFirstNote: headline.bootFirstNote,
+			apiLatency: headline.apiLatency,
+			apiServer: headline.apiServer,
+			apiNetwork: headline.apiNetwork,
+			inp: headline.inp,
+			clsX1000: headline.clsX1000,
+			jsHeapMb: headline.jsHeapMb,
+			storageUsageMb: headline.storageUsageMb,
+			apiTotal: headline.apiTotal,
+			apiErrorRatePct: headline.apiErrorRatePct,
+			apiRetryRatePct: headline.apiRetryRatePct,
+			uiCrashCount: headline.uiCrashCount,
+			uiCrashRatePer100ApiPct: headline.apiTotal > 0 ? roundPct(headline.uiCrashCount, headline.apiTotal) : null,
+			uiCrashRatePer100StartsPct: pageStarts > 0 ? roundPct(headline.uiCrashCount, pageStarts) : null,
+			byOrigin,
+		};
+	});
 }
 
 export function buildEnvironmentMatrix(
@@ -779,12 +1067,14 @@ export function detectAnomalies(
 
 	for (const diff of versionDiff) {
 		if (!diff.regressed) continue;
+		const suffix = diff.unit === 'mb' ? 'MB' : diff.unit === 'ms' ? 'ms' : diff.unit === 'pct' ? '%' : '';
+		const statLabel = diff.unit === 'mb' ? ` (${diff.stat.toUpperCase()})` : '';
 		out.push({
 			severity: 'high',
 			type: 'version_regression',
 			metric: diff.metric,
 			scope: 'release_diff',
-			detail: `${diff.label} regressed from ${diff.previous} to ${diff.current} (${diff.deltaPct != null ? `+${diff.deltaPct}%` : 'new'})`,
+			detail: `${diff.label}${statLabel} regressed from ${diff.previous}${suffix} to ${diff.current}${suffix} (${diff.deltaPct != null ? `+${diff.deltaPct}%` : 'new'})`,
 			currentValue: diff.current,
 			referenceValue: diff.previous,
 			sampleCount: diff.currentSamples,
@@ -925,6 +1215,12 @@ export function buildAiExportBundle(params: {
 		params.currentVersion,
 		params.previousVersion,
 	);
+	const versionSummaries = buildVersionSummaries(
+		params.allVersionHistRows ?? params.histRows,
+		params.allVersionCntRows ?? params.cntRows,
+		{ currentVersion: params.currentVersion, previousVersion: params.previousVersion },
+	);
+	const originBreakdown = buildOriginBreakdown(params.histRows, params.cntRows);
 	const performance = buildPerformanceBreakdown(params.histRows, params.cntRows);
 	const interaction = buildInteractionBreakdown(params.histRows, params.cntRows);
 	const network = buildNetworkBreakdown(params.histRows, params.cntRows);
@@ -971,6 +1267,8 @@ export function buildAiExportBundle(params: {
 		headline,
 		overviewByClient,
 		versionDiff,
+		versionSummaries,
+		originBreakdown,
 		breakdowns: {
 			bootStages: performance.bootStages,
 			webVitals: performance.webVitals,
@@ -985,6 +1283,7 @@ export function buildAiExportBundle(params: {
 			crashFingerprints: params.crashFingerprints,
 			apis: network.apis,
 			api: network.api,
+			origins: network.origins,
 			timeline: network.timeline,
 			uploads: network.uploads,
 			websocket: network.websocket,

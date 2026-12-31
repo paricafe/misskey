@@ -15701,6 +15701,18 @@ export interface Locale extends ILocale {
          */
         "noCrashFingerprints": string;
         /**
+         * アクセス元別比較 (本番 / ミラー)
+         */
+        "originComparison": string;
+        /**
+         * 本番 (Primary)
+         */
+        "originPrimary": string;
+        /**
+         * ミラー (Mirror)
+         */
+        "originMirror": string;
+        /**
          * 更新
          */
         "refresh": string;

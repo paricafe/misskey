@@ -13546,7 +13546,7 @@ export interface operations {
                             metric: string;
                             label: string;
                             /** @enum {string} */
-                            unit: 'ms' | 'x1000' | 'pct' | 'count';
+                            unit: 'ms' | 'x1000' | 'pct' | 'count' | 'mb';
                             /** @enum {string} */
                             stat: 'p75' | 'p95' | 'rate' | 'count';
                             previous: number;

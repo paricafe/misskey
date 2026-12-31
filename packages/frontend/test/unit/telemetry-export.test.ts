@@ -37,4 +37,39 @@ describe('telemetry diagnostics summary', () => {
 		}
 		expect(report).not.toContain('undefined');
 	});
+
+	test('formats MB release diffs, active version summaries, and origin split when present', () => {
+		const report = formatTelemetryBundleMarkdown({
+			schemaVersion: 2,
+			versionDiff: [{ label: 'JS Heap', stat: 'p95', unit: 'mb', previous: 128, current: 256, deltaPct: 100, regressed: true }],
+			versionSummaries: [{
+				version: '2026.12.1-pari.6',
+				samples: { pageStarts: 12 },
+				apiTotal: 100,
+				apiErrorRatePct: 1,
+				apiLatency: { count: 100, p95: 420 },
+				apiServer: { count: 80, p95: 45 },
+				lcp: { count: 40, p75: 2100, p95: 3800 },
+				bootFirstNote: { count: 35, p75: 1100, p95: 2200 },
+				jsHeapMb: { count: 10, p75: 128, p95: 256, lowConfidence: true },
+				storageUsageMb: { count: 10, p75: 64, p95: 128, lowConfidence: true },
+				uiCrashCount: 2,
+				uiCrashRatePer100ApiPct: 2,
+			}],
+			originBreakdown: {
+				hasOriginData: true,
+				unattributedApiTotal: 5,
+				unattributedLcpSamples: 1,
+				primary: { batches: 10, pageStarts: 4, bootTtfb: { count: 4, p75: 120, p95: 250 }, bootFirstNote: { count: 4, p75: 900, p95: 1400 }, lcp: { count: 4, p75: 1800, p95: 2400 }, inp: { count: 3, p75: 80, p95: 120 }, apiLatency: { count: 20, p75: 200, p95: 400 }, apiServer: { count: 15, p75: 20, p95: 50 }, apiNetwork: { count: 15, p75: 180, p95: 350 }, apiTotal: 20, apiErrorRatePct: 0 },
+				mirror: { batches: 8, pageStarts: 3, bootTtfb: { count: 3, p75: 320, p95: 500 }, bootFirstNote: { count: 3, p75: 1500, p95: 2600 }, lcp: { count: 3, p75: 3200, p95: 4200 }, inp: { count: 2, p75: 100, p95: 160 }, apiLatency: { count: 15, p75: 400, p95: 850 }, apiServer: { count: 10, p75: 25, p95: 60 }, apiNetwork: { count: 10, p75: 380, p95: 800 }, apiTotal: 15, apiErrorRatePct: 6.67 },
+			},
+		});
+		expect(report).toContain('JS Heap (P95): 128MB -> 256MB (+100%) [REGRESSED]');
+		expect(report).toContain('## Active Version Summaries');
+		expect(report).toContain('2026.12.1-pari.6');
+		expect(report).toContain('## Origin Split (Primary vs Mirror)');
+		expect(report).toContain('primary: batches=10');
+		expect(report).toContain('mirror: batches=8');
+		expect(report).toContain('unattributed (legacy): apiTotal=5, lcpSamples=1');
+	});
 });

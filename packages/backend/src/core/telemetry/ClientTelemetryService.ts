@@ -22,9 +22,12 @@ import type {
 import {
 	getBinBounds,
 	HISTOGRAM_METRIC_SPECS,
+	mergeBins,
 	TELEMETRY_BUDGETS,
 	validateAndNormalizeIngestPayload,
+	type CounterMetricName,
 	type HistogramMetricName,
+	type NormalizedHistogramEntry,
 	type TelemetryClient,
 	type TelemetryNetClass,
 	type TelemetryPlatform,
@@ -62,6 +65,16 @@ const PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const IP_RATE_LIMIT_PER_MIN = 12;
 const GLOBAL_RATE_LIMIT_PER_MIN = 5000;
 const MAX_ACTIVE_VERSIONS = 5;
+
+const ORIGIN_HISTOGRAM_MAP: Partial<Record<HistogramMetricName, HistogramMetricName>> = {
+	boot_ttfb_ms: 'origin_boot_ttfb_ms',
+	boot_first_note_ms: 'origin_boot_first_note_ms',
+	cwv_lcp_ms: 'origin_cwv_lcp_ms',
+	inp_ms: 'origin_inp_ms',
+	api_latency_ms: 'origin_api_latency_ms',
+	api_server_ms: 'origin_api_server_ms',
+	api_network_ms: 'origin_api_network_ms',
+};
 
 // Atomically read a histogram hash and delete it so concurrent workers never double-count on rollup.
 // Pass the unprefixed dirty-set member via ARGV[1] because ioredis prepends keyPrefix to KEYS[*] only.
@@ -282,11 +295,18 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 		if (batch.droppedRetryRequests) this.runtimeDiagnostics?.count('ingest.dropped_retry_requests', batch.droppedRetryRequests);
 		const hourEpoch = toHourEpoch(nowMs);
 		batch.ctx.version = this.recordAndResolveVersion(batch.ctx.version, hourEpoch);
+		const hostBucket = classifySameOriginHostBucket({
+			configUrl: this.config.url,
+			origin: opts.origin,
+			referer: opts.referer,
+			host: typeof opts.host === 'string' ? opts.host : undefined,
+			forwardedHost: opts.forwardedHost,
+		});
 		const pipe = this.redis.pipeline();
 		const histogramKeys: string[] = [];
 		const counterKeys: string[] = [];
 
-		for (const h of batch.histograms) {
+		const writeHistogram = (h: NormalizedHistogramEntry) => {
 			const key = buildDimKey(
 				'h',
 				hourEpoch,
@@ -305,9 +325,6 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 				}
 			}
 			if (h.max > 0) {
-				// Store max via Lua-free simple upper bound update on rollup or hset when higher;
-				// keep lightweight by storing max as a rolling estimate via eval only if needed,
-				// or compare inside Redis with a short Lua snippet.
 				pipe.eval(
 					`local cur = tonumber(redis.call('HGET', KEYS[1], 'max') or '0'); if tonumber(ARGV[1]) > cur then redis.call('HSET', KEYS[1], 'max', ARGV[1]) end`,
 					1,
@@ -317,22 +334,89 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			}
 			pipe.expire(key, REDIS_BUCKET_TTL_SEC);
 			histogramKeys.push(key);
-		}
+		};
 
-		for (const c of batch.counters) {
+		const writeCounter = (name: CounterMetricName, scope: string, value: number) => {
 			const key = buildDimKey(
 				'c',
 				hourEpoch,
 				batch.ctx.client,
 				batch.ctx.version,
-				c.name,
-				c.scope,
+				name,
+				scope,
 				batch.ctx.platform,
 				batch.ctx.netClass,
 			);
-			pipe.incrby(key, c.value);
+			pipe.incrby(key, value);
 			pipe.expire(key, REDIS_BUCKET_TTL_SEC);
 			counterKeys.push(key);
+		};
+
+		const originHistograms = hostBucket ? new Map<HistogramMetricName, NormalizedHistogramEntry>() : null;
+		for (const h of batch.histograms) {
+			writeHistogram(h);
+			if (hostBucket && originHistograms) {
+				const mapped = ORIGIN_HISTOGRAM_MAP[h.name];
+				if (mapped) {
+					const existing = originHistograms.get(mapped);
+					if (existing) {
+						mergeBins(existing.bins, h.bins);
+						existing.count += h.count;
+						existing.sum += h.sum;
+						if (h.max > existing.max) existing.max = h.max;
+					} else {
+						originHistograms.set(mapped, {
+							name: mapped,
+							scope: hostBucket,
+							bins: [...h.bins],
+							count: h.count,
+							sum: h.sum,
+							max: h.max,
+						});
+					}
+				}
+			}
+		}
+
+		const originCounters = hostBucket ? new Map<CounterMetricName, number>() : null;
+		const addOriginCounter = (name: CounterMetricName, value: number) => {
+			if (!originCounters || value <= 0) return;
+			originCounters.set(name, (originCounters.get(name) ?? 0) + value);
+		};
+
+		for (const c of batch.counters) {
+			writeCounter(c.name, c.scope, c.value);
+			if (hostBucket) {
+				if (c.name === 'env_os') addOriginCounter('origin_page_starts', c.value);
+				else if (c.name === 'api_total') addOriginCounter('origin_api_total', c.value);
+				else if (c.name === 'api_retry_observed') {
+					addOriginCounter('origin_api_total', c.value);
+					addOriginCounter('origin_api_retry_obs', c.value);
+				} else if (c.name === 'api_failed') addOriginCounter('origin_api_failed', c.value);
+				else if (c.name === 'api_timeout') addOriginCounter('origin_api_timeout', c.value);
+				else if (
+					c.name === 'api_retry_gateway'
+					|| c.name === 'api_retry_timeout'
+					|| c.name === 'api_retry_network'
+					|| c.name === 'api_retry_stream'
+				) {
+					addOriginCounter('origin_api_retried', c.value);
+				} else if (c.name === 'tl_sync_fail') addOriginCounter('origin_tl_sync_fail', c.value);
+			}
+		}
+
+		if (hostBucket && (batch.histograms.length > 0 || batch.counters.length > 0)) {
+			addOriginCounter('origin_batches', 1);
+			if (originHistograms) {
+				for (const h of originHistograms.values()) {
+					writeHistogram(h);
+				}
+			}
+			if (originCounters) {
+				for (const [name, value] of originCounters) {
+					writeCounter(name, hostBucket, value);
+				}
+			}
 		}
 
 		if (histogramKeys.length) {
@@ -356,12 +440,6 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			if (!accepted) return { accepted: false, reason: 'samples_dropped' };
 		}
 
-		const hostBucket = classifySameOriginHostBucket({
-			configUrl: this.config.url,
-			origin: opts.origin,
-			referer: opts.referer,
-			host: typeof opts.host === 'string' ? opts.host : undefined,
-		});
 		if (hostBucket) {
 			this.runtimeDiagnostics?.count(`ingest.accepted.${hostBucket}`);
 		}

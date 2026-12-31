@@ -174,8 +174,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<tbody>
 								<tr v-for="item in versionDiff.items" :key="item.metric">
 									<td>{{ item.label }} ({{ item.stat }})</td>
-									<td>{{ item.previous }}{{ item.unit === 'ms' ? 'ms' : item.unit === 'pct' ? '%' : '' }}</td>
-									<td>{{ item.current }}{{ item.unit === 'ms' ? 'ms' : item.unit === 'pct' ? '%' : '' }}</td>
+									<td>{{ item.previous }}{{ item.unit === 'ms' ? 'ms' : item.unit === 'pct' ? '%' : item.unit === 'mb' ? ' MB' : '' }}</td>
+									<td>{{ item.current }}{{ item.unit === 'ms' ? 'ms' : item.unit === 'pct' ? '%' : item.unit === 'mb' ? ' MB' : '' }}</td>
 									<td>{{ item.deltaPct == null ? '—' : `${item.deltaPct >= 0 ? '+' : ''}${item.deltaPct}%` }}</td>
 									<td>{{ item.previousSamples }} → {{ item.currentSamples }}</td>
 									<td>
@@ -430,6 +430,39 @@ SPDX-License-Identifier: AGPL-3.0-only
 										<td>{{ a.networkErrors }} / {{ a.streamErrors }}</td>
 										<td>{{ causeCounts(a) }}</td>
 										<td>{{ a.dedupRatePct }}%</td>
+									</tr>
+								</tbody>
+							</table>
+						</div>
+					</div>
+					<div v-if="netData.origins?.hasOriginData" :class="$style.section">
+						<div :class="$style.sectionTitle">{{ t.originComparison }}</div>
+						<div :class="$style.tableWrap">
+							<table :class="$style.table">
+								<thead>
+									<tr>
+										<th>Origin</th>
+										<th>Batches</th>
+										<th>TTFB P75</th>
+										<th>{{ t.bootFirstNote }} P75</th>
+										<th>LCP P75</th>
+										<th>{{ t.apiLatency }} P95</th>
+										<th>Server P95</th>
+										<th>Net P95</th>
+										<th>{{ t.apiErrorRate }}</th>
+									</tr>
+								</thead>
+								<tbody>
+									<tr v-for="originKey in (['primary', 'mirror'] as const)" :key="originKey">
+										<td>{{ originKey === 'primary' ? t.originPrimary : t.originMirror }}</td>
+										<td>{{ netData.origins[originKey].batches }}</td>
+										<td>{{ fmtMs(netData.origins[originKey].bootTtfb, 'p75') }}</td>
+										<td>{{ fmtMs(netData.origins[originKey].bootFirstNote, 'p75') }}</td>
+										<td>{{ fmtMs(netData.origins[originKey].lcp, 'p75') }}</td>
+										<td>{{ fmtMs(netData.origins[originKey].apiLatency, 'p95') }}</td>
+										<td>{{ fmtMs(netData.origins[originKey].apiServer, 'p95') }}</td>
+										<td>{{ fmtMs(netData.origins[originKey].apiNetwork, 'p95') }}</td>
+										<td>{{ netData.origins[originKey].apiTotal ? `${netData.origins[originKey].apiErrorRatePct}% (n=${netData.origins[originKey].apiTotal})` : '—' }}</td>
 									</tr>
 								</tbody>
 							</table>
