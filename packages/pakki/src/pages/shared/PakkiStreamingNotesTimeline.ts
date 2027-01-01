@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { connectPakkiChannel } from '../../core/api-client.js';
 import { ingestPakkiNotes, subscribeNoteEvents, visiblePakkiNote } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useResolvedPakkiAntenna } from '../../runtime/antenna-highlight.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
 import { h } from '../../shell/h.js';
 import { PakkiTimelineQueue, usePakkiTimelineRecovery } from './PakkiTimelineQueue.js';
@@ -259,13 +260,26 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 		};
 	}, [recover, bridge, props.antennaId, src]);
 
+	const currentAntenna = useResolvedPakkiAntenna(
+		src === 'antenna' ? (props.antennaId?.trim() || null) : null,
+	);
+
 	const channelNoteContext = useMemo<PakkiNoteContextValue | null>(() => {
-		if (src !== 'channel' || !channelId || !parentNoteCtx) return parentNoteCtx;
-		return {
-			...parentNoteCtx,
-			inChannelId: channelId,
-		};
-	}, [channelId, parentNoteCtx, src]);
+		if (!parentNoteCtx) return null;
+		if (src === 'channel' && channelId) {
+			return {
+				...parentNoteCtx,
+				inChannelId: channelId,
+			};
+		}
+		if (src === 'antenna' && currentAntenna != null) {
+			return {
+				...parentNoteCtx,
+				currentAntenna,
+			};
+		}
+		return parentNoteCtx;
+	}, [channelId, currentAntenna, parentNoteCtx, src]);
 
 	const timelineNode = h('div', {
 		ref: rootElRef,

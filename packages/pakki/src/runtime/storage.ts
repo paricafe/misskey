@@ -34,6 +34,7 @@ export type StorageKey =
 	| 'debug'
 	| 'preferences'
 	| 'preferences:pakki'
+	| `antennaHighlight:${string}`
 	| 'latestPreferencesUpdate'
 	| 'hidePreferencesRestoreSuggestion'
 	| 'isSafeMode'

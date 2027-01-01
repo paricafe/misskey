@@ -143,6 +143,7 @@ export type PakkiNoteContextValue = {
 	timelineWithSensitive?: boolean;
 	inChannelId?: string | null;
 	currentClip?: Misskey.entities.Clip | null;
+	currentAntenna?: Misskey.entities.Antenna | null;
 	hardMutedWords?: ReadonlyArray<string | string[]>;
 	defaultNoteVisibility?: (typeof Misskey.noteVisibilities)[number];
 	defaultNoteLocalOnly?: boolean;

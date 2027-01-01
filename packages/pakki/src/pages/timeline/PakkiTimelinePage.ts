@@ -23,6 +23,11 @@ import {
 } from '@@/js/boot-timeline-prefetch.js';
 import { cancelPakkiWarmup, enqueuePakkiWarmup, holdPakkiBootGate, isPakkiBootManaged, markPakkiBootSettled } from '../../core/pakki-warmup.js';
 import { subscribeStreamStatus } from '../../runtime/api.js';
+import {
+	setPakkiAntennaHighlightEnabled,
+	usePakkiAntennaHighlightEnabled,
+	useResolvedPakkiAntenna,
+} from '../../runtime/antenna-highlight.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
 import { PakkiPopupMenu } from '../../overlays/PakkiPopupMenu.js';
@@ -647,6 +652,9 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 			}, opts];
 	}, [isEventTabActive, viewport]);
 
+	const activeAntennaId = signedIn && feed.kind === 'antenna' && feed.antennaId ? feed.antennaId : null;
+	const activeAntennaHighlight = usePakkiAntennaHighlightEnabled(activeAntennaId);
+
 	const optionsMenuItems = useMemo<PakkiMenuItemInput[]>(() => [
 		{ type: 'switch', icon: 'ti ti-repeat', text: pakkiI18n.ts.showRenotes, checked: feed.filter.withRenotes, onChange: () => handleToggleFilter('withRenotes') },
 		...(signedIn && hasWithReplies(feed.kind) ? [{
@@ -666,7 +674,17 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 			disabled: signedIn && hasWithReplies(feed.kind) ? feed.filter.withReplies : false,
 			onChange: () => handleToggleFilter('onlyFiles'),
 		},
-	], [feed.filter, feed.kind, handleToggleFilter, signedIn]);
+		...(activeAntennaId ? [
+			{ type: 'divider' as const },
+			{
+				type: 'switch' as const,
+				icon: 'ti ti-underline',
+				text: pakkiI18n.ts.antennaHighlightKeywords,
+				checked: activeAntennaHighlight,
+				onChange: () => setPakkiAntennaHighlightEnabled(activeAntennaId, !activeAntennaHighlight),
+			},
+		] : []),
+	], [activeAntennaHighlight, activeAntennaId, feed.filter, feed.kind, handleToggleFilter, signedIn]);
 
 	const activeTabKey = useMemo<PakkiTimelineSrc | undefined>(() => {
 		if (isEventTabActive) return TIMELINE_EVENT_TAB_KEY;
@@ -1445,13 +1463,19 @@ function TimelinePane({
 		};
 	}, [recover, atTop, paused, setFailedSourceKeys, subscribeGlobalEvent]);
 
+	const currentAntenna = useResolvedPakkiAntenna(
+		feed.kind === 'antenna' ? (feed.antennaId ?? null) : null,
+		cacheVersion,
+	);
+
 	const timelineNoteCtx = useMemo<PakkiNoteContextValue>(() => ({
 		...parentNoteCtx,
 		inTimeline: true,
 		expandedThreads,
 		timelineWithSensitive: feed.filter.withSensitive,
 		inChannelId: feed.kind === 'channel' ? (feed.channelId ?? null) : null,
-	}), [expandedThreads, feed.channelId, feed.filter.withSensitive, feed.kind, parentNoteCtx]);
+		currentAntenna,
+	}), [currentAntenna, expandedThreads, feed.channelId, feed.filter.withSensitive, feed.kind, parentNoteCtx]);
 
 	const showingPreview = !isCacheStale && Boolean(preview?.length);
 	const displayedPaginator = isCacheStale && !paginator.error

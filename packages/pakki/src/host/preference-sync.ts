@@ -3,10 +3,19 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import {
+	ANTENNA_HIGHLIGHT_REGISTRY_KEY,
+	mergeAntennaHighlightRecordsLww,
+} from '@@/js/antenna-keyword-highlight.js';
+import type { AntennaHighlightSyncRecord } from '@@/js/antenna-keyword-highlight.js';
 import { startPakkiRegistrySync } from './registry-sync.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { pakkiI18n } from '@/core/runtime.js';
 import { pakkiToast } from '@/overlays/PakkiOverlayHost.js';
+import {
+	applySyncedPakkiAntennaHighlight,
+	getPakkiAntennaHighlightRecord,
+} from '@/runtime/antenna-highlight.js';
 import { pakkiApi, PakkiApiError } from '@/runtime/api.js';
 import { emitGlobalEvent, subscribeGlobalEvent } from '@/runtime/global-events.js';
 import { isSigningOut } from '@/runtime/idb.js';
@@ -79,14 +88,19 @@ export async function setPreferenceSyncEnabled(key: string, enabled: boolean): P
 }
 
 export function startPakkiPreferenceSync() {
-	const accepts = (key: string) => key.startsWith(prefix) && syncablePreferences.includes(key.slice(prefix.length));
-	return startPakkiRegistrySync<SyncRecord>(scope, accepts, ({ id, current, stale, schedule, save }) => {
+	const accepts = (key: string) => key === ANTENNA_HIGHLIGHT_REGISTRY_KEY
+		|| (key.startsWith(prefix) && syncablePreferences.includes(key.slice(prefix.length)));
+	return startPakkiRegistrySync<SyncRecord | AntennaHighlightSyncRecord>(scope, accepts, ({ id, current, stale, schedule, save }) => {
 		const dispose = subscribeGlobalEvent('preferenceSyncEdited', () => schedule(100));
 		const failed = new Set<string>();
 		let uploading: { name: string; record: Update } | undefined;
+		let uploadingAntennaHighlight: AntennaHighlightSyncRecord | undefined;
 		const interrupted = new Map<string, { record: Update; stop: Stop }>();
 
 		function ignoreUpdate(name: string, value: unknown) {
+			if (name === ANTENNA_HIGHLIGHT_REGISTRY_KEY && uploadingAntennaHighlight !== undefined && same(value, uploadingAntennaHighlight)) {
+				return true;
+			}
 			if (uploading?.name !== name) return false;
 			if (same(value, uploading.record)) return true;
 			if (isSyncRecord(value) && 'enabled' in value) {
@@ -150,6 +164,38 @@ export function startPakkiPreferenceSync() {
 						: undefined;
 					applySyncedPreference(key, id, remote.value, remote.updatedAt, undefined, matchingPendingAt);
 					failed.delete(key);
+				}
+			}
+			if (!stale()) {
+				const localAntenna = getPakkiAntennaHighlightRecord(id);
+				const merged = mergeAntennaHighlightRecordsLww(
+					localAntenna.record,
+					registry[ANTENNA_HIGHLIGHT_REGISTRY_KEY],
+					localAntenna.dirty,
+				);
+				if (merged.shouldUploadLocal) {
+					uploadingAntennaHighlight = merged.record;
+					try {
+						await write(id, ANTENNA_HIGHLIGHT_REGISTRY_KEY, save(ANTENNA_HIGHLIGHT_REGISTRY_KEY, merged.record));
+					} catch (error) {
+						if (!current()) return;
+						if (error instanceof PakkiApiError && [400, 413, 422].includes(error.status)) {
+							console.warn('[pakki] Registry rejected antenna highlight', error.status);
+						} else {
+							throw error;
+						}
+					} finally {
+						uploadingAntennaHighlight = undefined;
+					}
+					if (!current()) return;
+					const latest = getPakkiAntennaHighlightRecord(id);
+					if (latest.record.updatedAt === merged.record.updatedAt) {
+						applySyncedPakkiAntennaHighlight(id, merged.record, false);
+					} else {
+						schedule();
+					}
+				} else if (merged.changed || localAntenna.dirty) {
+					applySyncedPakkiAntennaHighlight(id, merged.record, false);
 				}
 			}
 		}

@@ -7,6 +7,10 @@ import { acquirePakkiPopover } from '../overlays/overlay-stack.js';
 import { memo, useEffectEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
+import {
+	setPakkiAntennaHighlightEnabled,
+	usePakkiAntennaHighlightEnabled,
+} from '../runtime/antenna-highlight.js';
 import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { revealTab, TAB_SETTLE_MOTION, trackTabPan } from '../ui/use-tab-indicator.js';
@@ -47,6 +51,10 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const [indicatorReady, setIndicatorReady] = useState(false);
 	const indicatorRef = useRef<HTMLDivElement>(null);
 	const hasIndicator = indicatorBox.w > 0;
+	const activeAntennaId = snapshot.user && snapshot.timelineSrc.startsWith('antenna:')
+		? snapshot.timelineSrc.slice('antenna:'.length)
+		: null;
+	const antennaHighlightEnabled = usePakkiAntennaHighlightEnabled(activeAntennaId);
 	const filterOpen = overlay.kind === 'timelineFilter';
 	const showFilter = useAnchoredPanel(filterPanel, filterButtonRef, filterOpen, snapshot.animation);
 	const closePopover = useEffectEvent(() => onSetOverlay({ kind: 'none' }));
@@ -181,6 +189,19 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		h('span', null, i18n.ts.fileAttachedOnly),
 	),
 	filter.onlyFiles && h('i', { className: 'ti ti-check' }),
+	),
+	activeAntennaId && h('button', {
+		type: 'button',
+		role: 'menuitemcheckbox',
+		'aria-checked': antennaHighlightEnabled,
+		className: styles.filterRow,
+		onClick: () => setPakkiAntennaHighlightEnabled(activeAntennaId, !antennaHighlightEnabled),
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-underline' }),
+		h('span', null, i18n.ts.antennaHighlightKeywords),
+	),
+	antennaHighlightEnabled && h('i', { className: 'ti ti-check' }),
 	),
 	h('div', { className: styles.popoverDivider }),
 	h('button', {

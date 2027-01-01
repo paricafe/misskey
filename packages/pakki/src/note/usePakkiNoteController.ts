@@ -8,6 +8,7 @@ import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
+import { resolveNoteMatchedKeywords } from '@@/js/antenna-keyword-highlight.js';
 import { applyOverlayNoteReaction } from '@@/js/note-reaction-outbox.js';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
@@ -35,6 +36,7 @@ import {
 } from '../core/note-reactions.js';
 import { isPakkiTouchClick, triggerPakkiHold } from '../core/pakki-haptics.js';
 import { pakkiI18n } from '../core/runtime.js';
+import { usePakkiAntennaHighlightEnabled } from '../runtime/antenna-highlight.js';
 import { parseMfmCached, usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../overlays/PakkiOverlayHost.js';
 import {
@@ -656,6 +658,16 @@ export function usePakkiNoteController({
 	const parsedMfm = useMemo(() => (
 		appearNote.text ? parseMfmCached(appearNote.text, false) : null
 	), [appearNote.text]);
+
+	const currentAntenna = noteCtx?.currentAntenna ?? null;
+	const antennaHighlightEnabled = usePakkiAntennaHighlightEnabled(currentAntenna?.id ?? null);
+	const antennaHighlightKeywords = useMemo(() => (
+		resolveNoteMatchedKeywords(currentAntenna, appearNote, {
+			enabled: antennaHighlightEnabled,
+			isRenote,
+		})
+	), [antennaHighlightEnabled, appearNote.cw, appearNote.text, currentAntenna, isRenote]);
+	const antennaHighlightCaseSensitive = currentAntenna?.caseSensitive ?? false;
 
 	const isLong = useMemo(() => shouldCollapsePakkiNote(appearNote, urls), [appearNote, urls]);
 
@@ -1424,6 +1436,8 @@ export function usePakkiNoteController({
 		standaloneRootLine,
 		urls,
 		parsedMfm,
+		antennaHighlightKeywords,
+		antennaHighlightCaseSensitive,
 		isLong,
 		collapsed,
 		setCollapsed,

@@ -7,6 +7,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
+import {
+	cachePakkiAntennaEntity,
+	evictPakkiAntennaEntity,
+	removePakkiAntennaHighlight,
+	setPakkiAntennaHighlightEnabled,
+	usePakkiAntennaHighlightEnabled,
+} from '../../runtime/antenna-highlight.js';
 import { selectUser } from '../../drive/drive-launchers.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
 import {
@@ -70,6 +77,9 @@ export function PakkiAntennaEditor({
 	const [withReplies, setWithReplies] = useState(antenna?.withReplies ?? false);
 	const [localOnly, setLocalOnly] = useState(antenna?.localOnly ?? false);
 	const [caseSensitive, setCaseSensitive] = useState(antenna?.caseSensitive ?? false);
+	const syncedHighlight = usePakkiAntennaHighlightEnabled(antenna?.id ?? null);
+	const [highlightTouched, setHighlightTouched] = useState(false);
+	const [highlightKeywords, setHighlightKeywords] = useState(syncedHighlight);
 	const [withFile, setWithFile] = useState(antenna?.withFile ?? false);
 	const [excludeNotesInSensitiveChannel, setExcludeNotesInSensitiveChannel] = useState(
 		antenna?.excludeNotesInSensitiveChannel ?? false,
@@ -87,9 +97,17 @@ export function PakkiAntennaEditor({
 		setWithReplies(antenna?.withReplies ?? false);
 		setLocalOnly(antenna?.localOnly ?? false);
 		setCaseSensitive(antenna?.caseSensitive ?? false);
+		setHighlightTouched(false);
+		setHighlightKeywords(syncedHighlight);
 		setWithFile(antenna?.withFile ?? false);
 		setExcludeNotesInSensitiveChannel(antenna?.excludeNotesInSensitiveChannel ?? false);
 	}, [antenna?.id]);
+
+	useEffect(() => {
+		if (!highlightTouched && antenna?.id != null) {
+			setHighlightKeywords(syncedHighlight);
+		}
+	}, [antenna?.id, highlightTouched, syncedHighlight]);
 
 	useEffect(() => {
 		if (src !== 'list' || userLists !== null) return undefined;
@@ -157,12 +175,18 @@ export function PakkiAntennaEditor({
 
 		if (antenna?.id == null) {
 			const res = await pakkiApiWithDialog<Misskey.entities.Antenna>('antennas/create', antennaData);
+			cachePakkiAntennaEntity(res);
+			if (res?.id) {
+				setPakkiAntennaHighlightEnabled(res.id, highlightKeywords);
+			}
 			onCreated?.(res);
 		} else {
 			const res = await pakkiApiWithDialog<Misskey.entities.Antenna>('antennas/update', {
 				...antennaData,
 				antennaId: antenna.id,
 			});
+			cachePakkiAntennaEntity(res);
+			setPakkiAntennaHighlightEnabled(antenna.id, highlightKeywords);
 			onUpdated?.(res);
 		}
 	}, [
@@ -171,6 +195,7 @@ export function PakkiAntennaEditor({
 		excludeBots,
 		excludeKeywords,
 		excludeNotesInSensitiveChannel,
+		highlightKeywords,
 		keywords,
 		localOnly,
 		name,
@@ -191,6 +216,8 @@ export function PakkiAntennaEditor({
 		});
 		if (canceled) return;
 		await pakkiApi('antennas/delete', { antennaId: antenna.id });
+		evictPakkiAntennaEntity(antenna.id);
+		removePakkiAntennaHighlight(antenna.id);
 		void pakkiSuccess();
 		onDeleted?.();
 	}, [antenna?.id, antenna?.name, name, onDeleted]);
@@ -277,6 +304,15 @@ export function PakkiAntennaEditor({
 			onChange: setCaseSensitive,
 			label: pakkiI18n.ts.caseSensitive,
 			ariaLabel: pakkiI18n.ts.caseSensitive,
+		}),
+		h(PakkiSwitch, {
+			checked: highlightKeywords,
+			onChange: (next) => {
+				setHighlightTouched(true);
+				setHighlightKeywords(next);
+			},
+			label: pakkiI18n.ts.antennaHighlightKeywords,
+			ariaLabel: pakkiI18n.ts.antennaHighlightKeywords,
 		}),
 		h(PakkiSwitch, {
 			checked: withFile,
@@ -389,6 +425,7 @@ export function PakkiAntennaEditorPage({
 		setError(false);
 		try {
 			const res = await pakkiApi<Misskey.entities.Antenna>('antennas/show', { antennaId });
+			cachePakkiAntennaEntity(res);
 			setAntenna(res);
 		} catch {
 			setAntenna(null);

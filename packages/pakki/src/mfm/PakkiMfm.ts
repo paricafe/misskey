@@ -5,6 +5,8 @@
 
 import { memo } from 'react';
 import * as Misskey from 'misskey-js';
+import { hasHighlightMatch, sliceTextByHighlightRanges } from '@@/js/antenna-keyword-highlight.js';
+import type { CompiledHighlightKeyword } from '@@/js/antenna-keyword-highlight.js';
 import { Fragment, h } from '../shell/h.js';
 import { PakkiCustomEmoji, PakkiEmoji } from './PakkiMfmEmojiNodes.js';
 import {
@@ -120,6 +122,8 @@ export type PakkiMfmProps = {
 	rootScale?: number;
 	nyaize?: boolean | 'respect';
 	parsedNodes?: mfm.MfmNode[] | null;
+	highlightKeywords?: readonly CompiledHighlightKeyword[] | null;
+	highlightCaseSensitive?: boolean;
 	enableEmojiMenu?: boolean;
 	enableEmojiMenuReaction?: boolean;
 	getEmojiReactionAction?: GetEmojiReactionAction;
@@ -140,6 +144,8 @@ export const PakkiMfm = memo(({
 	rootScale = 1,
 	nyaize = false,
 	parsedNodes = null,
+	highlightKeywords = null,
+	highlightCaseSensitive = false,
 	enableEmojiMenu = false,
 	enableEmojiMenuReaction = false,
 	getEmojiReactionAction,
@@ -161,6 +167,49 @@ export const PakkiMfm = memo(({
 	const animatedMfm = mfmCtx?.animatedMfm ?? true;
 	const useAnim = advancedMfm && animatedMfm;
 	const shouldNyaize = nyaize ? (nyaize === 'respect' ? Boolean(author?.isCat) : false) : false;
+	const activeHighlight = !plain && highlightKeywords != null && highlightKeywords.length > 0
+		? highlightKeywords
+		: null;
+
+	const renderHighlightedInline = (rawText: string, applyNyaize: boolean, keyPrefix: string): ReactNode[] | null => {
+		if (!activeHighlight || rawText === '') return null;
+		const segments = sliceTextByHighlightRanges(rawText, activeHighlight, highlightCaseSensitive);
+		if (segments === null) return null;
+		const nodes: ReactNode[] = [];
+		for (let i = 0; i < segments.length; i++) {
+			const seg = segments[i]!;
+			const segText = applyNyaize ? Misskey.nyaize(seg.text) : seg.text;
+			if (segText === '') continue;
+			if (seg.highlighted) {
+				nodes.push(h('mark', { key: `${keyPrefix}:${i}`, className: '_antennaHighlight' }, segText));
+			} else {
+				nodes.push(segText);
+			}
+		}
+		return nodes;
+	};
+
+	const renderHighlightedTextToken = (rawInput: string, applyNyaize: boolean, nodePath: string): ReactNode | null => {
+		if (!activeHighlight || rawInput === '') return null;
+		const normalized = rawInput.replace(/(\r\n|\n|\r)/g, '\n');
+		const segments = sliceTextByHighlightRanges(normalized, activeHighlight, highlightCaseSensitive);
+		if (segments === null) return null;
+		const out: ReactNode[] = [];
+		for (let i = 0; i < segments.length; i++) {
+			const seg = segments[i]!;
+			const segText = applyNyaize ? Misskey.nyaize(seg.text) : seg.text;
+			const lines = segText.split('\n');
+			for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+				if (lineIdx > 0) out.push(h('br', { key: `${nodePath}:br:${i}:${lineIdx}` }));
+				const line = lines[lineIdx]!;
+				if (line === '') continue;
+				out.push(seg.highlighted
+					? h('mark', { key: `${nodePath}:mk:${i}:${lineIdx}`, className: '_antennaHighlight' }, line)
+					: line);
+			}
+		}
+		return h(Fragment, { key: nodePath }, ...out);
+	};
 
 	const rootAst = parsedNodes ?? parseMfmCached(text, plain);
 
@@ -348,26 +397,35 @@ export const PakkiMfm = memo(({
 				break;
 			}
 			case 'ruby': {
+				const applyNyaize = !disableNyaize && shouldNyaize;
 				if (token.children.length === 1) {
 					const child = token.children[0];
-					let rawText = child?.type === 'text' ? child.props.text : '';
-					if (!disableNyaize && shouldNyaize) {
-						rawText = Misskey.nyaize(rawText);
+					const rawText = child?.type === 'text' ? child.props.text : '';
+					if (activeHighlight) {
+						const separator = rawText.includes('|') ? '|' : ' ';
+						const sepIdx = rawText.indexOf(separator);
+						const rawBase = sepIdx === -1 ? rawText : rawText.slice(0, sepIdx);
+						const rawRt = sepIdx === -1 ? '' : rawText.slice(sepIdx + 1);
+						const baseNodes = renderHighlightedInline(rawBase, applyNyaize, `${nodePath}:b`);
+						const rtNodes = renderHighlightedInline(rawRt, applyNyaize, `${nodePath}:r`);
+						return h('ruby', { key: nodePath },
+							...(baseNodes ?? [applyNyaize ? Misskey.nyaize(rawBase) : rawBase]),
+							h('rt', null, ...(rtNodes ?? [applyNyaize ? Misskey.nyaize(rawRt) : rawRt])),
+						);
 					}
-					const separator = rawText.includes('|') ? '|' : ' ';
-					const sepIdx = rawText.indexOf(separator);
-					const base = sepIdx === -1 ? rawText : rawText.slice(0, sepIdx);
-					const rt = sepIdx === -1 ? '' : rawText.slice(sepIdx + 1);
+					const textVal = applyNyaize ? Misskey.nyaize(rawText) : rawText;
+					const separator = textVal.includes('|') ? '|' : ' ';
+					const sepIdx = textVal.indexOf(separator);
+					const base = sepIdx === -1 ? textVal : textVal.slice(0, sepIdx);
+					const rt = sepIdx === -1 ? '' : textVal.slice(sepIdx + 1);
 					return h('ruby', { key: nodePath }, base, h('rt', null, rt));
 				}
 				const lastChild = token.children.at(-1);
-				let rtText = lastChild?.type === 'text' ? lastChild.props.text : '';
-				if (!disableNyaize && shouldNyaize) {
-					rtText = Misskey.nyaize(rtText);
-				}
+				const rawRt = (lastChild?.type === 'text' ? lastChild.props.text : '').trim();
+				const rtNodes = activeHighlight ? renderHighlightedInline(rawRt, applyNyaize, `${nodePath}:r`) : null;
 				return h('ruby', { key: nodePath },
 					...renderNodes(token.children.slice(0, -1), scale, false, nodePath, inLink),
-					h('rt', null, rtText.trim()),
+					h('rt', null, ...(rtNodes ?? [applyNyaize ? Misskey.nyaize(rawRt) : rawRt])),
 				);
 			}
 			case 'unixtime': {
@@ -423,6 +481,10 @@ export const PakkiMfm = memo(({
 	): ReactNode => {
 		switch (token.type) {
 			case 'text': {
+				if (!plain && activeHighlight) {
+					const highlighted = renderHighlightedTextToken(token.props.text, !disableNyaize && shouldNyaize, nodePath);
+					if (highlighted !== null) return highlighted;
+				}
 				let content = token.props.text.replace(/(\r\n|\n|\r)/g, '\n');
 				if (!disableNyaize && shouldNyaize) {
 					content = Misskey.nyaize(content);
@@ -450,13 +512,18 @@ export const PakkiMfm = memo(({
 			case 'center':
 				return h('div', { key: nodePath, style: { textAlign: 'center' } },
 					...renderNodes(token.children, scale, false, nodePath, inLink));
-			case 'url':
-				return h(PakkiUrl, {
+			case 'url': {
+				const urlNode = h(PakkiUrl, {
 					key: nodePath,
 					url: token.props.url,
 					rel: 'nofollow noopener',
 					navigationBehavior: linkNavigationBehavior,
 				});
+				if (activeHighlight && hasHighlightMatch(token.props.url, activeHighlight, highlightCaseSensitive)) {
+					return h('mark', { key: `${nodePath}:hl`, className: '_antennaHighlight' }, urlNode);
+				}
+				return urlNode;
+			}
 			case 'link':
 				return h(PakkiLink, {
 					key: nodePath,
@@ -477,6 +544,8 @@ export const PakkiMfm = memo(({
 				const to = isNote
 					? `/tags/${encodeURIComponent(token.props.hashtag)}`
 					: `/user-tags/${encodeURIComponent(token.props.hashtag)}`;
+				const display = `#${token.props.hashtag}`;
+				const segments = activeHighlight ? sliceTextByHighlightRanges(display, activeHighlight, highlightCaseSensitive) : null;
 				return h('a', {
 					key: nodePath,
 					href: to,
@@ -494,7 +563,11 @@ export const PakkiMfm = memo(({
 							navigate(to, linkNavigationBehavior);
 						}
 					},
-				}, `#${token.props.hashtag}`);
+				}, ...(segments === null
+					? [display]
+					: segments.map((seg, idx) => seg.highlighted
+						? h('mark', { key: idx, className: '_antennaHighlight' }, seg.text)
+						: seg.text)));
 			}
 			case 'blockCode':
 				return h(PakkiCode, {
@@ -513,8 +586,9 @@ export const PakkiMfm = memo(({
 					: h('span', { key: nodePath, style: QUOTE_STYLE }, ...renderNodes(token.children, scale, true, nodePath, inLink));
 			case 'emojiCode': {
 				const isLocal = author?.host == null || Boolean(mfmCtx?.hasLocalEmoji?.(token.props.name));
+				let emojiNode: ReactNode;
 				if (isLocal) {
-					return h(PakkiCustomEmoji, {
+					emojiNode = h(PakkiCustomEmoji, {
 						key: nodePath,
 						name: token.props.name,
 						normal: plain,
@@ -524,28 +598,37 @@ export const PakkiMfm = memo(({
 						menuReaction: getEmojiReactionAction ?? enableEmojiMenuReaction,
 						fallbackToImage: false,
 					});
+				} else if (emojiUrls && emojiUrls[token.props.name] == null) {
+					emojiNode = h('span', { key: nodePath }, `:${token.props.name}:`);
+				} else {
+					emojiNode = h(PakkiCustomEmoji, {
+						key: nodePath,
+						name: token.props.name,
+						url: emojiUrls?.[token.props.name],
+						normal: plain,
+						host: author.host,
+						useOriginalSize: scale >= 2.5,
+						menu: enableEmojiMenu,
+						menuReaction: false,
+					});
 				}
-				if (emojiUrls && emojiUrls[token.props.name] == null) {
-					return h('span', { key: nodePath }, `:${token.props.name}:`);
+				if (activeHighlight && hasHighlightMatch(`:${token.props.name}:`, activeHighlight, highlightCaseSensitive)) {
+					return h('mark', { key: `${nodePath}:hl`, className: '_antennaHighlight _antennaHighlightMedia' }, emojiNode);
 				}
-				return h(PakkiCustomEmoji, {
-					key: nodePath,
-					name: token.props.name,
-					url: emojiUrls?.[token.props.name],
-					normal: plain,
-					host: author.host,
-					useOriginalSize: scale >= 2.5,
-					menu: enableEmojiMenu,
-					menuReaction: false,
-				});
+				return emojiNode;
 			}
-			case 'unicodeEmoji':
-				return h(PakkiEmoji, {
+			case 'unicodeEmoji': {
+				const emojiNode = h(PakkiEmoji, {
 					key: nodePath,
 					emoji: token.props.emoji,
 					menu: enableEmojiMenu,
 					menuReaction: getEmojiReactionAction ?? enableEmojiMenuReaction,
 				});
+				if (activeHighlight && hasHighlightMatch(token.props.emoji, activeHighlight, highlightCaseSensitive)) {
+					return h('mark', { key: `${nodePath}:hl`, className: '_antennaHighlight _antennaHighlightMedia' }, emojiNode);
+				}
+				return emojiNode;
+			}
 			case 'mathInline':
 			case 'mathBlock':
 				return h('code', { key: nodePath }, token.props.formula);

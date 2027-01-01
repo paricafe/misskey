@@ -173,6 +173,8 @@ export function PakkiNoteBody({
 					emojiUrls: ctrl.appearNote.emojis,
 					enableEmojiMenu: true,
 					getEmojiReactionAction: ctrl.getEmojiReactionAction,
+					highlightKeywords: ctrl.antennaHighlightKeywords,
+					highlightCaseSensitive: ctrl.antennaHighlightCaseSensitive,
 					className: '_textAutoSpacing',
 				}),
 				h(PakkiCwButton, {
@@ -205,6 +207,8 @@ export function PakkiNoteBody({
 					emojiUrls: ctrl.appearNote.emojis,
 					enableEmojiMenu: true,
 					getEmojiReactionAction: ctrl.getEmojiReactionAction,
+					highlightKeywords: ctrl.antennaHighlightKeywords,
+					highlightCaseSensitive: ctrl.antennaHighlightCaseSensitive,
 					className: '_selectable _textAutoSpacing',
 				}),
 				ctrl.enableTranslateButton && ctrl.canTranslate && ctrl.appearNote.text && h('div', {

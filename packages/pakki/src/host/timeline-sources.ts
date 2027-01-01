@@ -12,6 +12,11 @@ import { i18n } from '@/runtime/i18n.js';
 import { getPref, commitPref, getStoreVal } from '@/runtime/preferences.js';
 import { getAccount, getInstance, subscribeSession } from '@/runtime/session.js';
 import { pakkiStorage } from '@/runtime/storage.js';
+import {
+	cachePakkiAntennaEntities,
+	invalidatePakkiAntennaEntityCache,
+	prunePakkiAntennaHighlights,
+} from '@/runtime/antenna-highlight.js';
 
 type PinnedSourceItem = Misskey.entities.UserList | Misskey.entities.Antenna | Misskey.entities.Channel;
 type SourcePrefix = 'list' | 'antenna' | 'channel';
@@ -39,6 +44,10 @@ function createSourceCache<T extends PinnedSourceItem>(
 		if (!Array.isArray(items) || !items.every(item => typeof item?.id === 'string' && item.id && typeof item.name === 'string')
 			|| new Set(items.map(item => item.id)).size !== items.length) {
 			throw new SyntaxError(`Invalid ${endpoint} response`);
+		}
+		if (prefix === 'antenna') {
+			cachePakkiAntennaEntities(items);
+			prunePakkiAntennaHighlights(items.map(item => item.id));
 		}
 		return items;
 	});
@@ -145,6 +154,7 @@ subscribeSession(() => {
 	session = account;
 	userListsCache.delete();
 	antennasCache.delete();
+	invalidatePakkiAntennaEntityCache();
 	channelsCache.delete();
 	followedChannelsCache.delete();
 	clipsCache.delete();
@@ -182,6 +192,7 @@ export function invalidateHostCache(
 			break;
 		case 'antennas':
 			antennasCache.delete();
+			invalidatePakkiAntennaEntityCache();
 			break;
 		case 'favoritedClips':
 			favoritedClipsCache.delete();

@@ -7,6 +7,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
+import {
+	cachePakkiAntennaEntities,
+	evictPakkiAntennaEntity,
+	prunePakkiAntennaHighlights,
+	removePakkiAntennaHighlight,
+} from '../../runtime/antenna-highlight.js';
 import { pakkiApiWithDialog, pakkiConfirm } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -55,7 +61,13 @@ export function PakkiMyAntennasPage({
 		setError(false);
 		try {
 			const res = await pakkiApi<Misskey.entities.Antenna[]>('antennas/list', {});
-			setAntennas(Array.isArray(res) ? res : []);
+			if (Array.isArray(res)) {
+				cachePakkiAntennaEntities(res);
+				prunePakkiAntennaHighlights(res.map((item) => item.id));
+				setAntennas(res);
+			} else {
+				setAntennas([]);
+			}
 		} catch {
 			setError(true);
 		} finally {
@@ -99,6 +111,8 @@ export function PakkiMyAntennasPage({
 		});
 		if (canceled) return;
 		await pakkiApiWithDialog('antennas/delete', { antennaId: antenna.id });
+		evictPakkiAntennaEntity(antenna.id);
+		removePakkiAntennaHighlight(antenna.id);
 		bridge?.actions.invalidateCache?.('antennas');
 		setAntennas((prev) => prev.filter((item) => item.id !== antenna.id));
 	}, [bridge]);
