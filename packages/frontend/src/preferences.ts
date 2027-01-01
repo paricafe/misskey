@@ -15,6 +15,7 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { fetchRegistryScopeAll } from '@/utility/registry-bulk-loader.js';
 import { scheduleClassicRegistryRemoteLoad } from '@/lib/pizzax.js';
 import { TAB_ID } from '@/tab-id.js';
+import { reconcileClassicAntennaHighlightScopeRecord } from '@/utility/antenna-highlight.js';
 
 const syncGroup = 'default';
 const CLOUD_BULK_BOOT_TIMEOUT_MS = 15_000;
@@ -128,11 +129,23 @@ const io: StorageProvider = {
 			}
 		}
 
+		void reconcileClassicAntennaHighlightScopeRecord(scopeRecord);
+
 		return res;
 	},
 };
 
 export const prefer = new PreferencesManager(io, $i);
+
+if ($i != null) {
+	scheduleClassicRegistryRemoteLoad('boot:antenna-highlight:sync', async (signal) => {
+		try {
+			const data = await fetchRegistryScopeAll(['client', 'preferences', 'sync'], { signal });
+			await reconcileClassicAntennaHighlightScopeRecord(data);
+		} catch {
+		}
+	});
+}
 
 let latestPreferencesUpdate: {
 	tabId: string;

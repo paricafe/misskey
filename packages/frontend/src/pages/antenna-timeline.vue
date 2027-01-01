@@ -29,6 +29,7 @@ import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { useRouter } from '@/router.js';
 import { antennasCache } from '@/cache.js';
+import { isClassicAntennaHighlightEnabled, setClassicAntennaHighlightEnabled } from '@/utility/antenna-highlight.js';
 
 const router = useRouter();
 
@@ -40,6 +41,20 @@ const antenna = ref<Misskey.entities.Antenna | null>(null);
 const tlEl = useTemplateRef('tlEl');
 
 provide('currentAntenna', antenna);
+
+const highlightKeywords = computed({
+	get: () => isClassicAntennaHighlightEnabled(props.antennaId),
+	set: (val: boolean) => setClassicAntennaHighlightEnabled(props.antennaId, val),
+});
+
+function showOptionsMenu(ev: PointerEvent): void {
+	os.popupMenu([{
+		type: 'switch',
+		icon: 'ti ti-underline',
+		text: i18n.ts.antennaHighlightKeywords,
+		ref: highlightKeywords,
+	}], ev.currentTarget ?? ev.target);
+}
 
 function settings() {
 	router.push('/my/antennas/:antennaId', {
@@ -89,6 +104,10 @@ const headerActions = computed(() => antenna.value ? [{
 	icon: 'ti ti-settings',
 	text: i18n.ts.settings,
 	handler: settings,
+}, {
+	icon: 'ti ti-dots',
+	text: i18n.ts.options,
+	handler: showOptionsMenu,
 }] : []);
 
 const headerTabs = computed(() => []);

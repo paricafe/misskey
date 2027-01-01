@@ -120,6 +120,7 @@ import { pendingApiRequestsCount } from '@/utility/misskey-api.js';
 import * as sound from '@/utility/sound.js';
 import { $i } from '@/i.js';
 import { useStream } from '@/stream.js';
+import { handleClassicAntennaHighlightRegistryUpdated } from '@/utility/antenna-highlight.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 import { globalEvents } from '@/events.js';
@@ -171,6 +172,7 @@ if ($i) {
 	if (store.s.realtimeMode) {
 		const connection = useStream().useChannel('main');
 		connection.on('notification', onNotification);
+		connection.on('registryUpdated', handleClassicAntennaHighlightRegistryUpdated);
 	}
 	globalEvents.on('clientNotification', notification => onNotification(notification, true));
 

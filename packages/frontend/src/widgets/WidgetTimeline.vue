@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref, computed } from 'vue';
+import { ref, computed, provide } from 'vue';
 import * as Misskey from 'misskey-js';
 import { useWidgetPropsManager } from './widget.js';
 import type { WidgetComponentEmits, WidgetComponentExpose, WidgetComponentProps } from './widget.js';
@@ -48,6 +48,7 @@ import MkContainer from '@/components/MkContainer.vue';
 import MkStreamingNotesTimeline from '@/components/MkStreamingNotesTimeline.vue';
 import { i18n } from '@/i18n.js';
 import { availableBasicTimelines, isAvailableBasicTimeline, isBasicTimeline, basicTimelineIconClass, basicTimelineTypes } from '@/timelines.js';
+import { pruneClassicAntennaHighlights } from '@/utility/antenna-highlight.js';
 
 const name = 'timeline';
 
@@ -92,6 +93,8 @@ const { widgetProps, configure, save } = useWidgetPropsManager(name,
 
 const menuOpened = ref(false);
 
+provide('currentAntenna', computed(() => widgetProps.src === 'antenna' ? widgetProps.antenna : null));
+
 const headerTitle = computed<string>(() => {
 	if (widgetProps.src === 'list') {
 		return widgetProps.list != null ? widgetProps.list.name : '?';
@@ -113,6 +116,9 @@ const choose = async (ev: PointerEvent) => {
 		misskeyApi('antennas/list'),
 		misskeyApi('users/lists/list'),
 	]);
+	if (Array.isArray(antennas)) {
+		pruneClassicAntennaHighlights(antennas.map(antenna => antenna.id));
+	}
 	const antennaItems = antennas.map(antenna => ({
 		text: antenna.name,
 		icon: 'ti ti-antenna',

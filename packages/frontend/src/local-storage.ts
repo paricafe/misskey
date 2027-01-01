@@ -37,6 +37,7 @@ export type Keys = (
 	'scratchpad' |
 	'debug' |
 	'preferences' |
+	`antennaHighlight:${string}` |
 	'latestPreferencesUpdate' |
 	'hidePreferencesRestoreSuggestion' |
 	'isSafeMode' |

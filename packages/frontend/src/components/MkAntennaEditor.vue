@@ -32,6 +32,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</MkTextarea>
 			<MkSwitch v-model="localOnly">{{ i18n.ts.localOnly }}</MkSwitch>
 			<MkSwitch v-model="caseSensitive">{{ i18n.ts.caseSensitive }}</MkSwitch>
+			<MkSwitch v-model="highlightKeywords" @update:modelValue="highlightTouched = true">{{ i18n.ts.antennaHighlightKeywords }}</MkSwitch>
 			<MkSwitch v-model="withFile">{{ i18n.ts.withFileAntenna }}</MkSwitch>
 			<MkSwitch v-model="excludeNotesInSensitiveChannel">{{ i18n.ts.excludeNotesInSensitiveChannel }}</MkSwitch>
 		</div>
@@ -59,6 +60,12 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { deepMerge } from '@/utility/merge.js';
 import { useMkSelect } from '@/composables/use-mkselect.js';
+import {
+	classicAntennaHighlightRecord,
+	isClassicAntennaHighlightEnabled,
+	removeClassicAntennaHighlight,
+	setClassicAntennaHighlightEnabled,
+} from '@/utility/antenna-highlight.js';
 
 type PartialAllowedAntenna = Omit<Misskey.entities.Antenna, 'id' | 'createdAt' | 'updatedAt'> & {
 	id?: string;
@@ -125,7 +132,15 @@ const users = ref<string>(initialAntenna.users.join('\n'));
 const keywords = ref<string>(initialAntenna.keywords.map(x => x.join(' ')).join('\n'));
 const excludeKeywords = ref<string>(initialAntenna.excludeKeywords.map(x => x.join(' ')).join('\n'));
 const caseSensitive = ref<boolean>(initialAntenna.caseSensitive);
+const highlightTouched = ref<boolean>(false);
+const highlightKeywords = ref<boolean>(initialAntenna.id != null ? isClassicAntennaHighlightEnabled(initialAntenna.id) : false);
 const localOnly = ref<boolean>(initialAntenna.localOnly);
+
+watch(classicAntennaHighlightRecord, () => {
+	if (!highlightTouched.value && initialAntenna.id != null) {
+		highlightKeywords.value = isClassicAntennaHighlightEnabled(initialAntenna.id);
+	}
+});
 const excludeBots = ref<boolean>(initialAntenna.excludeBots);
 const withReplies = ref<boolean>(initialAntenna.withReplies);
 const withFile = ref<boolean>(initialAntenna.withFile);
@@ -156,9 +171,13 @@ async function saveAntenna() {
 
 	if (initialAntenna.id == null) {
 		const res = await os.apiWithDialog('antennas/create', antennaData);
+		if (res?.id) {
+			setClassicAntennaHighlightEnabled(res.id, highlightKeywords.value);
+		}
 		emit('created', res);
 	} else {
 		const res = await os.apiWithDialog('antennas/update', { ...antennaData, antennaId: initialAntenna.id });
+		setClassicAntennaHighlightEnabled(initialAntenna.id, highlightKeywords.value);
 		emit('updated', res);
 	}
 }
@@ -175,6 +194,7 @@ async function deleteAntenna() {
 	await misskeyApi('antennas/delete', {
 		antennaId: initialAntenna.id,
 	});
+	removeClassicAntennaHighlight(initialAntenna.id);
 
 	os.success();
 	emit('deleted');

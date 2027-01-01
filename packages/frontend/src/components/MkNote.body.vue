@@ -65,6 +65,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 							:nyaize="'respect'"
 							:enableEmojiMenu="true"
 							:enableEmojiMenuReaction="true"
+							:highlightKeywords="antennaHighlightKeywords"
+							:highlightCaseSensitive="antennaHighlightCaseSensitive"
 							class="_textAutoSpacing"
 						/>
 						<MkCwButton v-model="showContent" :text="appearNote.text" :renote="appearNote.renote" :files="appearNote.files" :poll="appearNote.poll" style="margin: 4px 0;" @click.stop/>
@@ -82,6 +84,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 								:emojiUrls="appearNote.emojis"
 								:enableEmojiMenu="true"
 								:enableEmojiMenuReaction="true"
+								:highlightKeywords="antennaHighlightKeywords"
+								:highlightCaseSensitive="antennaHighlightCaseSensitive"
 								class="_selectable _textAutoSpacing"
 							/>
 							<div v-if="enableTranslateButton && canTranslate && appearNote.text" style="padding-top: 5px; color: var(--MI_THEME-accent);">
@@ -225,6 +229,8 @@ import { DI } from '@/di.js';
 import { useRouter } from '@/router';
 import { prefetchResolvedRoute } from '@/utility/route-warmup.js';
 import { warmClassicEmojiSearchIntent } from '@/utility/emoji-warmup.js';
+import { resolveNoteMatchedKeywords } from '@@/js/antenna-keyword-highlight.js';
+import { isClassicAntennaHighlightEnabled } from '@/utility/antenna-highlight.js';
 
 import MkNoteSub from '@/components/MkNoteSub.vue';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
@@ -329,6 +335,16 @@ provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
 const showSoftWordMutedWord = computed(() => prefer.s.showSoftWordMutedWord);
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
 const enableTranslateButton = ref(prefer.s.enableTranslateButton);
+const antennaHighlightEnabled = computed(() => {
+	const ant = currentAntenna?.value;
+	return ant != null ? isClassicAntennaHighlightEnabled(ant.id) : false;
+});
+const antennaHighlightKeywords = computed(() => resolveNoteMatchedKeywords(
+	currentAntenna?.value,
+	appearNote,
+	{ enabled: antennaHighlightEnabled.value, isRenote },
+));
+const antennaHighlightCaseSensitive = computed(() => currentAntenna?.value?.caseSensitive ?? false);
 const hasNonZeroReactions = (reactions: Record<string, number> | null | undefined): boolean => {
 	if (!reactions) return false;
 	for (const k in reactions) {

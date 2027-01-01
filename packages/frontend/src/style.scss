@@ -681,6 +681,34 @@ bdi.block { display: block }
 	}
 }
 
+._antennaHighlight {
+	background-color: color-mix(in srgb, var(--MI_THEME-accent) 12%, transparent);
+	color: inherit;
+	border-radius: 2px;
+	text-decoration-line: underline;
+	text-decoration-style: solid;
+	text-decoration-color: color-mix(in srgb, var(--MI_THEME-accent) 78%, currentColor);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 0.2em;
+	text-decoration-skip-ink: auto;
+
+	&._antennaHighlightMedia {
+		display: inline-block;
+		border-bottom: 2px solid color-mix(in srgb, var(--MI_THEME-accent) 78%, currentColor);
+		padding-bottom: 1px;
+	}
+
+	@media (forced-colors: active) {
+		background-color: Mark;
+		color: MarkText;
+		text-decoration-color: currentColor;
+
+		&._antennaHighlightMedia {
+			border-bottom-color: currentColor;
+		}
+	}
+}
+
 .mfm-x2 {
 	--mfm-zoom-size: 200%;
 }

@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref, useTemplateRef, watch, defineAsyncComponent, provide } from 'vue';
+import { computed, onMounted, ref, useTemplateRef, watch, defineAsyncComponent, provide } from 'vue';
 import XColumn from './column.vue';
 import type * as Misskey from 'misskey-js';
 import type { entities as MisskeyEntities } from 'misskey-js';
@@ -35,6 +35,11 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { antennasCache } from '@/cache.js';
 import { soundSettingsButton } from '@/ui/deck/tl-note-notification.js';
+import {
+	isClassicAntennaHighlightEnabled,
+	pruneClassicAntennaHighlights,
+	setClassicAntennaHighlightEnabled,
+} from '@/utility/antenna-highlight.js';
 
 const props = defineProps<{
 	column: Column;
@@ -67,6 +72,9 @@ watch(soundSetting, v => {
 
 async function setAntenna() {
 	const antennas = await misskeyApi('antennas/list');
+	if (Array.isArray(antennas)) {
+		pruneClassicAntennaHighlights(antennas.map(x => x.id));
+	}
 	const { canceled, result: antennaIdOrOperation } = await os.select({
 		title: i18n.ts.selectAntenna,
 		items: [
@@ -113,7 +121,25 @@ function editAntenna() {
 	os.pageWindow('/my/antennas/' + props.column.antennaId);
 }
 
-const menu: MenuItem[] = [
+const highlightKeywords = computed({
+	get: () => isClassicAntennaHighlightEnabled(props.column.antennaId),
+	set: (val: boolean) => {
+		if (props.column.antennaId != null) {
+			setClassicAntennaHighlightEnabled(props.column.antennaId, val);
+		}
+	},
+});
+
+const menu = computed<MenuItem[]>(() => [
+	...(props.column.antennaId != null ? [
+		{
+			type: 'switch' as const,
+			icon: 'ti ti-underline',
+			text: i18n.ts.antennaHighlightKeywords,
+			ref: highlightKeywords,
+		},
+		{ type: 'divider' as const },
+	] : []),
 	{
 		icon: 'ti ti-pencil',
 		text: i18n.ts.selectAntenna,
@@ -129,6 +155,6 @@ const menu: MenuItem[] = [
 		text: i18n.ts._deck.newNoteNotificationSettings,
 		action: () => soundSettingsButton(soundSetting),
 	},
-];
+]);
 
 </script>
