@@ -1765,6 +1765,10 @@ export interface Locale extends ILocale {
      */
     "caseSensitive": string;
     /**
+     * 一致したキーワードに下線を表示
+     */
+    "antennaHighlightKeywords": string;
+    /**
      * 返信を含む
      */
     "withReplies": string;

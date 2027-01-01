@@ -181,6 +181,7 @@ const customLocales: Record<string, ILocale> = {
 		autoSpacing: 'Automatic spacing',
 		autoSpacingDescription: 'Use your browser to add visual spacing between CJK characters and letters or numbers.',
 		defaultLike: 'Default like reaction',
+		antennaHighlightKeywords: 'Underline matched keywords',
 		_dataRequest: {
 			label: 'Data export',
 			title: 'Request account data',
@@ -650,6 +651,7 @@ const customLocales: Record<string, ILocale> = {
 		autoSpacing: '自动间距',
 		autoSpacingDescription: '使用浏览器在中日韩文字与英文字母、数字之间添加视觉间距。',
 		defaultLike: '默认点赞表情',
+		antennaHighlightKeywords: '为命中的关键词显示下划线',
 		_dataRequest: {
 			label: '数据导出',
 			title: '请求账户数据',
@@ -1118,6 +1120,7 @@ const customLocales: Record<string, ILocale> = {
 		autoSpacing: '自動間距',
 		autoSpacingDescription: '使用瀏覽器在中日韓文字與英文字母、數字之間加入視覺間距。',
 		defaultLike: '預設按讚反應',
+		antennaHighlightKeywords: '為命中的關鍵字顯示底線',
 		_dataRequest: {
 			label: '資料匯出',
 			title: '申請帳號資料',
