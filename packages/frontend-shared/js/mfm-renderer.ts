@@ -7,6 +7,8 @@ import { h } from 'vue';
 import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
 import { host } from './config.js';
+import { hasHighlightMatch, sliceTextByHighlightRanges } from './antenna-keyword-highlight.js';
+import type { CompiledHighlightKeyword } from './antenna-keyword-highlight.js';
 import type { Component, VNode, SetupContext } from 'vue';
 
 const VALID_TIME_RE = /^-?[0-9.]+s$/;
@@ -290,6 +292,8 @@ export type MfmBaseProps = {
 	rootScale?: number;
 	nyaize?: boolean | 'respect';
 	parsedNodes?: mfm.MfmNode[] | null;
+	highlightKeywords?: readonly CompiledHighlightKeyword[] | null;
+	highlightCaseSensitive?: boolean;
 };
 
 type MfmOptionalProps = {
@@ -352,6 +356,68 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 		const linkProps = supportsNavigationBehavior ? { navigationBehavior: props.linkNavigationBehavior } : null;
 		const hashtagProps = supportsNavigationBehavior ? { behavior: props.linkNavigationBehavior } : null;
 		const emojiMenuProps = supportsEmojiMenu ? { menu: props.enableEmojiMenu, menuReaction: props.enableEmojiMenuReaction } : null;
+		const activeHighlight = !props.plain && props.highlightKeywords != null && props.highlightKeywords.length > 0
+			? props.highlightKeywords
+			: null;
+		const highlightCase = props.highlightCaseSensitive ?? false;
+
+		const renderHighlightedInline = (rawText: string, applyNyaize: boolean): (VNode | string)[] | null => {
+			if (!activeHighlight || rawText === '') return null;
+			const segments = sliceTextByHighlightRanges(rawText, activeHighlight, highlightCase);
+			if (segments === null) return null;
+			const nodes: (VNode | string)[] = [];
+			for (let i = 0; i < segments.length; i++) {
+				const seg = segments[i]!;
+				const segText = applyNyaize ? Misskey.nyaize(seg.text) : seg.text;
+				if (segText === '') continue;
+				if (seg.highlighted) {
+					nodes.push(h('mark', { class: '_antennaHighlight' }, segText));
+				} else {
+					nodes.push(segText);
+				}
+			}
+			return nodes;
+		};
+
+		const pushHighlightedText = (rawInput: string, applyNyaize: boolean, out: (VNode | string)[]): boolean => {
+			if (!activeHighlight || rawInput === '') return false;
+			const normalized = rawInput.includes('\r') ? rawInput.replace(CR_RE, '\n') : rawInput;
+			const segments = sliceTextByHighlightRanges(normalized, activeHighlight, highlightCase);
+			if (segments === null) return false;
+			for (let i = 0; i < segments.length; i++) {
+				const seg = segments[i]!;
+				const segText = applyNyaize ? Misskey.nyaize(seg.text) : seg.text;
+				const nlIdx = segText.indexOf('\n');
+				if (nlIdx === -1) {
+					if (segText !== '') {
+						out.push(seg.highlighted ? h('mark', { class: '_antennaHighlight' }, segText) : segText);
+					}
+					continue;
+				}
+				const firstPart = segText.slice(0, nlIdx);
+				if (firstPart !== '') {
+					out.push(seg.highlighted ? h('mark', { class: '_antennaHighlight' }, firstPart) : firstPart);
+				}
+				let start = nlIdx + 1;
+				while (true) {
+					out.push(h('br'));
+					const nextNl = segText.indexOf('\n', start);
+					if (nextNl === -1) {
+						const tail = segText.slice(start);
+						if (tail !== '') {
+							out.push(seg.highlighted ? h('mark', { class: '_antennaHighlight' }, tail) : tail);
+						}
+						break;
+					}
+					const part = segText.slice(start, nextNl);
+					if (part !== '') {
+						out.push(seg.highlighted ? h('mark', { class: '_antennaHighlight' }, part) : part);
+					}
+					start = nextNl + 1;
+				}
+			}
+			return true;
+		};
 
 		const genEl = (ast: mfm.MfmNode[], scale: number, disableNyaize = false, path = ''): (VNode | string)[] => {
 			const out: (VNode | string)[] = [];
@@ -365,6 +431,9 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 				const nodePath = `${path}/${index}`;
 				switch (token.type) {
 					case 'text': {
+						if (activeHighlight && pushHighlightedText(token.props.text, !disableNyaize && Boolean(shouldNyaize), out)) {
+							break;
+						}
 						let text = token.props.text;
 						if (text.includes('\r')) {
 							text = text.replace(CR_RE, '\n');
@@ -588,26 +657,36 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 							}
 							case 'ruby': {
 								fnHandled = false;
+								const applyNyaize = !disableNyaize && Boolean(shouldNyaize);
 								if (token.children.length === 1) {
 									const child = token.children[0];
-									let text = child.type === 'text' ? child.props.text : '';
-									if (!disableNyaize && shouldNyaize) {
-										text = Misskey.nyaize(text);
+									const rawText = child.type === 'text' ? child.props.text : '';
+									const separator = rawText.includes('|') ? '|' : ' ';
+									const separatorIndex = rawText.indexOf(separator);
+									const rawBase = separatorIndex === -1 ? rawText : rawText.slice(0, separatorIndex);
+									const rawRt = separatorIndex === -1 ? '' : rawText.slice(separatorIndex + 1);
+									if (activeHighlight) {
+										const baseNodes = renderHighlightedInline(rawBase, applyNyaize) ?? (applyNyaize ? Misskey.nyaize(rawBase) : rawBase);
+										const rtNodes = renderHighlightedInline(rawRt, applyNyaize) ?? (applyNyaize ? Misskey.nyaize(rawRt) : rawRt);
+										out.push(h('ruby', {}, [
+											...(Array.isArray(baseNodes) ? baseNodes : [baseNodes]),
+											h('rt', rtNodes),
+										]));
+									} else {
+										const text = applyNyaize ? Misskey.nyaize(rawText) : rawText;
+										const sep = text.includes('|') ? '|' : ' ';
+										const sepIdx = text.indexOf(sep);
+										const base = sepIdx === -1 ? text : text.slice(0, sepIdx);
+										const rt = sepIdx === -1 ? '' : text.slice(sepIdx + 1);
+										out.push(h('ruby', {}, [base, h('rt', rt)]));
 									}
-									const separator = text.includes('|') ? '|' : ' ';
-									const separatorIndex = text.indexOf(separator);
-									const base = separatorIndex === -1 ? text : text.slice(0, separatorIndex);
-									const rt = separatorIndex === -1 ? '' : text.slice(separatorIndex + 1);
-									out.push(h('ruby', {}, [base, h('rt', rt)]));
 								} else {
 									const lastIdx = token.children.length - 1;
 									const rt = token.children[lastIdx];
-									let text = rt.type === 'text' ? rt.props.text : '';
-									if (!disableNyaize && shouldNyaize) {
-										text = Misskey.nyaize(text);
-									}
+									const rawRt = (rt.type === 'text' ? rt.props.text : '').trim();
 									const rubyChildren = genEl(token.children.slice(0, lastIdx), scale, false, nodePath);
-									rubyChildren.push(h('rt', text.trim()));
+									const rtNodes = activeHighlight ? renderHighlightedInline(rawRt, applyNyaize) : null;
+									rubyChildren.push(h('rt', rtNodes ?? (applyNyaize ? Misskey.nyaize(rawRt) : rawRt)));
 									out.push(h('ruby', {}, rubyChildren));
 								}
 								break;
@@ -672,12 +751,20 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 					}
 
 					case 'url': {
-						out.push(h(Url, {
+						const urlVNode = h(Url, {
 							key: key1(nodePath, token.type, token.props.url),
 							url: token.props.url,
 							rel: 'nofollow noopener',
 							...linkProps,
-						}));
+						});
+						if (activeHighlight && hasHighlightMatch(token.props.url, activeHighlight, highlightCase)) {
+							out.push(h('mark', {
+								key: key1(nodePath, 'url-hl', token.props.url),
+								class: '_antennaHighlight',
+							}, [urlVNode]));
+						} else {
+							out.push(urlVNode);
+						}
 						break;
 					}
 
@@ -704,12 +791,18 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 					}
 
 					case 'hashtag': {
+						const display = `#${token.props.hashtag}`;
+						const segments = activeHighlight ? sliceTextByHighlightRanges(display, activeHighlight, highlightCase) : null;
 						out.push(h(A, {
 							key: key2(nodePath, token.type, isNote, token.props.hashtag),
 							to: isNote ? `/tags/${encodeURIComponent(token.props.hashtag)}` : `/user-tags/${encodeURIComponent(token.props.hashtag)}`,
 							style: 'color:var(--MI_THEME-hashtag);',
 							...hashtagProps,
-						}, { default: () => `#${token.props.hashtag}` }));
+						}, {
+							default: () => segments === null
+								? display
+								: segments.map((seg) => seg.highlighted ? h('mark', { class: '_antennaHighlight' }, seg.text) : seg.text),
+						}));
 						break;
 					}
 
@@ -751,8 +844,9 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 					}
 
 					case 'emojiCode': {
+						let emojiVNode: VNode;
 						if (props.author?.host == null || config.hasLocalEmoji?.(token.props.name)) {
-							out.push(h(CustomEmoji, {
+							emojiVNode = h(CustomEmoji, {
 								key: key2(nodePath, token.type, token.props.name, null),
 								name: token.props.name,
 								normal: props.plain,
@@ -760,13 +854,13 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 								useOriginalSize: scale >= 2.5,
 								...emojiMenuProps,
 								fallbackToImage: false,
-							}));
+							});
 						} else {
 							// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
 							if (props.emojiUrls && (props.emojiUrls[token.props.name] == null)) {
-								out.push(h('span', `:${token.props.name}:`));
+								emojiVNode = h('span', `:${token.props.name}:`);
 							} else {
-								out.push(h(CustomEmoji, {
+								emojiVNode = h(CustomEmoji, {
 									key: key3(nodePath, token.type, token.props.name, props.author.host, props.emojiUrls?.[token.props.name]),
 									name: token.props.name,
 									url: props.emojiUrls && props.emojiUrls[token.props.name],
@@ -774,18 +868,34 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 									host: props.author.host,
 									useOriginalSize: scale >= 2.5,
 									...(supportsEmojiMenu ? { menu: props.enableEmojiMenu, menuReaction: false } : {}),
-								}));
+								});
 							}
+						}
+						if (activeHighlight && hasHighlightMatch(`:${token.props.name}:`, activeHighlight, highlightCase)) {
+							out.push(h('mark', {
+								key: key1(nodePath, 'emojiCode-hl', token.props.name),
+								class: '_antennaHighlight _antennaHighlightMedia',
+							}, [emojiVNode]));
+						} else {
+							out.push(emojiVNode);
 						}
 						break;
 					}
 
 					case 'unicodeEmoji': {
-						out.push(h(Emoji, {
+						const emojiVNode = h(Emoji, {
 							key: key2(nodePath, token.type, token.props.emoji, emojiStyle),
 							emoji: token.props.emoji,
 							...emojiMenuProps,
-						}));
+						});
+						if (activeHighlight && hasHighlightMatch(token.props.emoji, activeHighlight, highlightCase)) {
+							out.push(h('mark', {
+								key: key2(nodePath, 'unicodeEmoji-hl', token.props.emoji, emojiStyle),
+								class: '_antennaHighlight _antennaHighlightMedia',
+							}, [emojiVNode]));
+						} else {
+							out.push(emojiVNode);
+						}
 						break;
 					}
 
