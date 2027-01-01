@@ -17,7 +17,13 @@ import type { PakkiNavigationOptions } from '@/runtime/types.js';
 import { getPakkiTimelineCacheVersion } from '@/core/entity-store.js';
 import { matchPakkiReactRoute } from '@/core/route-registry.js';
 import { extractLazyRouteDescriptors } from '@/pages/shared/lazy-route.js';
-import { subscribePakkiWheel } from '@/core/pakki-motion.js';
+import {
+	clearPakkiEdgeSwipeNavigation,
+	consumePakkiEdgeSwipeNavigation,
+	initPakkiEdgeSwipeTracker,
+	subscribePakkiWheel,
+} from '@/core/pakki-motion.js';
+import type { PakkiBeforeHistoryRestoreDetail } from '@/core/pakki-motion.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
 import { getAccount, getInstance, registerUiSwitchHistoryRewind } from '@/runtime/session.js';
 import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
@@ -64,6 +70,7 @@ let pendingPeerUnwind: {
 	timer: number;
 } | null = null;
 let uiSwitchUnwinding = false;
+let staleOverlayUATransition = false;
 let discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
 
 function allocatePakkiHistoryKey(path: string): string {
@@ -612,16 +619,25 @@ function scheduleScrollRestore(
 	}, RESTORE_GROWTH_TIMEOUT_MS);
 }
 
-function syncFromWindow(restoreScroll: boolean): void {
-	if (uiSwitchUnwinding) return;
+function syncFromWindow(restoreScroll: boolean, event?: PopStateEvent): void {
+	const hijackedSwipe = event != null ? consumePakkiEdgeSwipeNavigation() : false;
+	const eventHasUATransition = Boolean(event?.hasUAVisualTransition) || hijackedSwipe;
+	if (uiSwitchUnwinding) {
+		staleOverlayUATransition = false;
+		return;
+	}
 	if (pendingPeerUnwind) {
+		staleOverlayUATransition = false;
 		finalizePeerUnwind();
 		return;
 	}
 	if (isStaleOverlayEntry()) {
+		if (eventHasUATransition) staleOverlayUATransition = true;
 		window.history.back();
 		return;
 	}
+	const hasUAVisualTransition = eventHasUATransition || staleOverlayUATransition;
+	staleOverlayUATransition = false;
 	const nextPath = readWindowFullPath();
 	const state = window.history.state as { pakkiNavIdx?: unknown; pakkiKey?: string } | null;
 	const rawIdx = state?.pakkiNavIdx;
@@ -632,7 +648,9 @@ function syncFromWindow(restoreScroll: boolean): void {
 	}
 	const outgoingHistoryKey = currentHistoryKey;
 	saveCurrentScroll(outgoingHistoryKey);
-	window.dispatchEvent(new window.Event('pakki:before-history-restore'));
+	window.dispatchEvent(new window.CustomEvent<PakkiBeforeHistoryRestoreDetail>('pakki:before-history-restore', {
+		detail: { hasUAVisualTransition },
+	}));
 	cancelPendingRestore();
 	currentFullPath = nextPath;
 	currentHistoryIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
@@ -665,6 +683,7 @@ function publishHistoryRoute(restoreScroll: boolean, savedEntry?: PakkiHistorySc
 
 export function initRouter(): () => void {
 	if (typeof window !== 'undefined') {
+		initPakkiEdgeSwipeTracker();
 		currentFullPath = readWindowFullPath();
 		const existing = window.history.state as Record<string, unknown> | null;
 		if (!popstateBound) {
@@ -678,7 +697,7 @@ export function initRouter(): () => void {
 				currentHistoryIdx = 0;
 			}
 			discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
-			window.addEventListener('popstate', () => syncFromWindow(true));
+			window.addEventListener('popstate', (event) => syncFromWindow(true, event));
 			if (isStaleOverlayEntry()) syncFromWindow(false);
 		}
 		currentHistoryKey = getScrollCacheHistoryKey();
@@ -759,6 +778,8 @@ export function initRouter(): () => void {
 
 export function navigateTo(path: string, opts: PakkiNavigationOptions = {}): void {
 	if (typeof window === 'undefined') return;
+	staleOverlayUATransition = false;
+	clearPakkiEdgeSwipeNavigation();
 	const safeHref = sanitizeNavigationUrl(path, window.location.origin);
 	if (!safeHref) return;
 	const url = new URL(safeHref);
@@ -873,6 +894,8 @@ export function navigateTo(path: string, opts: PakkiNavigationOptions = {}): voi
 
 export function goBack(): void {
 	if (typeof window === 'undefined') return;
+	staleOverlayUATransition = false;
+	clearPakkiEdgeSwipeNavigation();
 	if (pendingPeerUnwind) {
 		if (pendingPeerUnwind.queuedPushes.length > 0) {
 			pendingPeerUnwind.queuedPushes.pop();

@@ -513,8 +513,191 @@ export function hasScrolledNestedContainer(target: EventTarget | null, boundary:
 
 export const PAKKI_LEFT_EDGE_SWIPE_PX = 28;
 export const PAKKI_SWIPE_LOCK_PX = 8;
+export const PAKKI_EDGE_SWIPE_HIJACK_WINDOW_MS = 1500;
+export type PakkiBeforeHistoryRestoreDetail = { hasUAVisualTransition: boolean };
 const PAN_SLOP = 2;
 const PAN_RAMP = 2 * (PAKKI_SWIPE_LOCK_PX - PAN_SLOP);
+
+type EdgeSwipeCandidate = {
+	id: number;
+	startX: number;
+	startY: number;
+};
+
+type EdgeSwipeTrackerState = {
+	touchCandidate: EdgeSwipeCandidate | null;
+	pointerCandidate: EdgeSwipeCandidate | null;
+	hijackedAt: number | null;
+};
+
+const edgeSwipeTrackers = new WeakMap<Window, EdgeSwipeTrackerState>();
+
+function isNearHorizontalViewportEdge(x: number): boolean {
+	return Number.isFinite(x) && (x <= PAKKI_LEFT_EDGE_SWIPE_PX || (window.innerWidth > 0 && x >= window.innerWidth - PAKKI_LEFT_EDGE_SWIPE_PX));
+}
+
+function readEdgeTouchCoords(touch: {
+	clientX?: number;
+	clientY?: number;
+	screenX?: number;
+	screenY?: number;
+}): { x: number; y: number } {
+	const x = typeof touch.clientX === 'number' && Number.isFinite(touch.clientX)
+		? touch.clientX
+		: (typeof touch.screenX === 'number' ? touch.screenX : Number.NaN);
+	const y = typeof touch.clientY === 'number' && Number.isFinite(touch.clientY)
+		? touch.clientY
+		: (typeof touch.screenY === 'number' ? touch.screenY : Number.NaN);
+	return { x, y };
+}
+
+export function initPakkiEdgeSwipeTracker(): void {
+	if (typeof window === 'undefined' || edgeSwipeTrackers.has(window)) return;
+	const state: EdgeSwipeTrackerState = {
+		touchCandidate: null,
+		pointerCandidate: null,
+		hijackedAt: null,
+	};
+	edgeSwipeTrackers.set(window, state);
+
+	const clearCandidates = () => {
+		state.touchCandidate = null;
+		state.pointerCandidate = null;
+	};
+	const resetAll = () => {
+		state.touchCandidate = null;
+		state.pointerCandidate = null;
+		state.hijackedAt = null;
+	};
+	const onPointerDown = (ev: PointerEvent) => {
+		state.hijackedAt = null;
+		if (ev.pointerType === 'touch' && ev.isPrimary && isNearHorizontalViewportEdge(ev.clientX)) {
+			state.pointerCandidate = { id: ev.pointerId, startX: ev.clientX, startY: ev.clientY };
+		} else {
+			clearCandidates();
+		}
+	};
+	const onPointerMove = (ev: PointerEvent) => {
+		const candidate = state.pointerCandidate;
+		if (!candidate || ev.pointerType !== 'touch' || ev.pointerId !== candidate.id) return;
+		const dx = ev.clientX - candidate.startX;
+		const dy = ev.clientY - candidate.startY;
+		if (Math.abs(dy) > PAKKI_SWIPE_LOCK_PX && Math.abs(dy) > Math.abs(dx)) {
+			clearCandidates();
+		}
+	};
+	const onPointerCancel = (ev: PointerEvent) => {
+		if (state.pointerCandidate && ev.pointerType === 'touch' && ev.pointerId === state.pointerCandidate.id) {
+			state.hijackedAt = window.performance.now();
+		}
+		state.pointerCandidate = null;
+	};
+	const onTouchStart = (ev: TouchEvent) => {
+		state.hijackedAt = null;
+		if (!ev.touches || ev.touches.length !== 1) {
+			clearCandidates();
+			return;
+		}
+		const touch = ev.touches[0];
+		if (!touch) {
+			clearCandidates();
+			return;
+		}
+		const { x, y } = readEdgeTouchCoords(touch);
+		if (isNearHorizontalViewportEdge(x) && Number.isFinite(y)) {
+			state.touchCandidate = { id: touch.identifier, startX: x, startY: y };
+		} else {
+			clearCandidates();
+		}
+	};
+	const onTouchMove = (ev: TouchEvent) => {
+		const candidate = state.touchCandidate;
+		if (!candidate) return;
+		if (!ev.touches || ev.touches.length !== 1) {
+			clearCandidates();
+			return;
+		}
+		const touch = ev.touches[0];
+		if (!touch || touch.identifier !== candidate.id) return;
+		const { x, y } = readEdgeTouchCoords(touch);
+		const dx = x - candidate.startX;
+		const dy = y - candidate.startY;
+		if (Math.abs(dy) > PAKKI_SWIPE_LOCK_PX && Math.abs(dy) > Math.abs(dx)) {
+			clearCandidates();
+		}
+	};
+	const onTouchCancel = (ev: TouchEvent) => {
+		if (state.touchCandidate) {
+			const candidateId = state.touchCandidate.id;
+			const changed = ev.changedTouches;
+			let matched = !changed || changed.length === 0;
+			if (!matched && changed) {
+				for (let i = 0; i < changed.length; i++) {
+					if (changed[i]?.identifier === candidateId) {
+						matched = true;
+						break;
+					}
+				}
+			}
+			if (matched) {
+				state.hijackedAt = window.performance.now();
+			}
+		}
+		state.touchCandidate = null;
+	};
+	const onVisibilityChange = () => {
+		if (window.document?.visibilityState === 'hidden') {
+			resetAll();
+		}
+	};
+
+	const opts = { capture: true, passive: true };
+	window.addEventListener('pointerdown', onPointerDown, opts);
+	window.addEventListener('pointermove', onPointerMove, opts);
+	window.addEventListener('pointerup', resetAll, opts);
+	window.addEventListener('pointercancel', onPointerCancel, opts);
+	window.addEventListener('touchstart', onTouchStart, opts);
+	window.addEventListener('touchmove', onTouchMove, opts);
+	window.addEventListener('touchend', resetAll, opts);
+	window.addEventListener('touchcancel', onTouchCancel, opts);
+	window.addEventListener('keydown', resetAll, opts);
+	window.addEventListener('pagehide', resetAll, opts);
+	subscribePakkiWheel(resetAll);
+	window.document?.addEventListener('visibilitychange', onVisibilityChange);
+}
+
+export function clearPakkiEdgeSwipeNavigation(): void {
+	if (typeof window === 'undefined') return;
+	const state = edgeSwipeTrackers.get(window);
+	if (!state) return;
+	state.touchCandidate = null;
+	state.pointerCandidate = null;
+	state.hijackedAt = null;
+}
+
+export function consumePakkiEdgeSwipeNavigation(): boolean {
+	if (typeof window === 'undefined') return false;
+	const state = edgeSwipeTrackers.get(window);
+	if (!state) return false;
+	const hijackedAt = state.hijackedAt;
+	state.touchCandidate = null;
+	state.pointerCandidate = null;
+	state.hijackedAt = null;
+	if (hijackedAt == null) return false;
+	const elapsed = window.performance.now() - hijackedAt;
+	return elapsed >= 0 && elapsed <= PAKKI_EDGE_SWIPE_HIJACK_WINDOW_MS;
+}
+
+export function isPakkiUAVisualTransition(ev: Event): boolean {
+	if (typeof window !== 'undefined' && ev instanceof window.CustomEvent) {
+		const detail = ev.detail as Partial<PakkiBeforeHistoryRestoreDetail> | null | undefined;
+		if (typeof detail?.hasUAVisualTransition === 'boolean') {
+			return detail.hasUAVisualTransition;
+		}
+	}
+	const hijacked = consumePakkiEdgeSwipeNavigation();
+	return Boolean((ev as PopStateEvent).hasUAVisualTransition) || hijacked;
+}
 
 export function canPreviewPakkiPan(dx: number, dy: number): boolean {
 	return Math.abs(dx) > PAN_SLOP && Math.abs(dy) <= Math.abs(dx) * 0.5;

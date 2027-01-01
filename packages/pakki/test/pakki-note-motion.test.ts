@@ -9,8 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { clearPakkiEntityStore, ingestPakkiNotes } from '../src/core/entity-store.js';
 import { PakkiShownRouteProvider } from '../src/core/host-context.js';
-import { PAKKI_EASING, onPakkiMotionInterrupt, setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import {
+	PAKKI_EASING,
+	PAKKI_EDGE_SWIPE_HIJACK_WINDOW_MS,
+	clearPakkiEdgeSwipeNavigation,
+	onPakkiMotionInterrupt,
+	setPakkiMotionEnabledGetter,
+} from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
+import { initRouter, navigateTo } from '../src/runtime/router.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNote, PakkiNoteProvider, PakkiThreadCard } from '../src/note/index.js';
 import { PakkiNotePage } from '../src/pages/note/PakkiNotePage.js';
@@ -56,6 +63,7 @@ afterEach(() => {
 	resetPakkiApiRuntime();
 	clearPakkiEntityStore();
 	setPakkiMotionEnabledGetter(null);
+	clearPakkiEdgeSwipeNavigation();
 	window.history.replaceState(state, '');
 	vi.restoreAllMocks();
 });
@@ -671,5 +679,343 @@ describe('timeline note handoff', () => {
 		});
 		expect(outerCaptured).toBe(true);
 		expect(getPakkiDiscussionPreview(quoting.id)).toBeUndefined();
+	});
+});
+
+function dispatchEdgeTouch(
+	type: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel',
+	touches: Array<{ identifier: number; clientX: number; clientY: number; screenX?: number; screenY?: number }>,
+	changedTouches = touches,
+) {
+	const ev = new window.Event(type, { bubbles: true, cancelable: true });
+	Object.defineProperty(ev, 'touches', { value: touches, configurable: true });
+	Object.defineProperty(ev, 'changedTouches', { value: changedTouches, configurable: true });
+	window.dispatchEvent(ev);
+}
+
+function dispatchTouchPointer(
+	type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+	coords: { clientX: number; clientY: number; pointerId?: number; isPrimary?: boolean; pointerType?: string },
+) {
+	const ev = new window.PointerEvent(type, {
+		bubbles: true,
+		cancelable: true,
+		pointerId: coords.pointerId ?? 1,
+		isPrimary: coords.isPrimary ?? true,
+		pointerType: coords.pointerType ?? 'touch',
+		clientX: coords.clientX,
+		clientY: coords.clientY,
+	});
+	window.dispatchEvent(ev);
+}
+
+function setupRouterNoteFlow(opts?: {
+	post?: entities.Note;
+	reply?: entities.Note;
+	startPath?: string;
+}) {
+	const post = opts?.post ?? note;
+	const reply = opts?.reply;
+	initRouter();
+	navigateTo(opts?.startPath ?? '/', { mode: 'replace' });
+	const feedState = window.history.state as { pakkiKey: string; pakkiNavIdx: number };
+	let noteAState: { pakkiKey: string; pakkiNavIdx: number } | null = null;
+	let replyBState: { pakkiKey: string; pakkiNavIdx: number } | null = null;
+	const detailNotes = new Map<string, entities.Note>([[post.id, post]]);
+	if (reply) detailNotes.set(reply.id, reply);
+	setPakkiApiRuntime({
+		request: vi.fn(async (endpoint: string, params?: Record<string, unknown>) => {
+			if (endpoint === 'notes/detail') {
+				const targetId = String(params?.noteId ?? post.id);
+				const targetNote = detailNotes.get(targetId) ?? post;
+				return {
+					note: targetNote,
+					conversation: [],
+					children: targetId === post.id && reply ? [reply] : [],
+					childrenPreviews: {},
+					hasChildrenNoteIds: [],
+					clips: [],
+					state: null,
+				};
+			}
+			return [];
+		}) as PakkiApiRuntime['request'],
+		requestGet: vi.fn(),
+		connectChannel: vi.fn(),
+		subscribeNote: () => () => {},
+	});
+	ingestPakkiNotes(reply ? [post, reply] : [post]);
+	const moves: { el: HTMLElement; frames: Keyframe[]; options?: KeyframeAnimationOptions; animation: Animation }[] = [];
+	const raf: FrameRequestCallback[] = [];
+	vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => raf.push(cb));
+	vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function (this: HTMLElement, frames, options) {
+		const animation = Object.assign(new EventTarget(), { cancel: vi.fn() }) as unknown as Animation;
+		moves.push({
+			el: this,
+			frames: frames as Keyframe[],
+			options: typeof options === 'object' ? options : undefined,
+			animation,
+		});
+		return animation;
+	});
+	let feedTop = 350;
+	const rect = window.HTMLElement.prototype.getBoundingClientRect;
+	vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+		const article = this.closest('article, [data-pakki-profile-note]');
+		if (!article) return rect.call(this);
+		const detail = Boolean(article.closest('[data-pakki-thread-stack]'));
+		const top = detail ? 100 - shell.scrollTop : feedTop;
+		if (this === article) return new DOMRect(0, top, 360, 160);
+		if (this.dataset.pakkiProfilePart === 'avatar') return new DOMRect(20, top + 20, detail ? 44 : 40, 40);
+		if (this.matches('[data-pakki-note-body], [data-pakki-thread-body]')) return new DOMRect(detail ? 20 : 76, top + (detail ? 80 : 60), 230, 40);
+		return new DOMRect(detail ? 78 : 76, top + 20, 180, 36);
+	});
+	const feedNode = () => h('div', { 'data-pakki-timeline-pane': 'home', 'data-current': 'true' },
+		h('div', { 'data-virtual-item': 'other' }, h('div', null, 'other')),
+		h('div', { 'data-virtual-item': 'original' }, h(PakkiNote, { note: post })),
+	);
+	const renderPath = (path: string, node: ReactElement) => root.render(h(PakkiMfmProvider, {
+		value: { localHost: 'example.com', localUrl: 'https://example.com' },
+	}, h(PakkiNoteProvider, {
+		value: { localHost: 'example.com', noteClickToOpen: true, onNavigate: navigate },
+	}, h(PakkiShownRouteProvider, {
+		value: { fullPath: path, isTimelineRoute: path === '/' },
+	}, node))));
+	const navigate = vi.fn((path: string) => {
+		navigateTo(path, { mode: 'push' });
+		shell.scrollTop = 0;
+		if (path === `/notes/${post.id}`) {
+			noteAState = window.history.state as { pakkiKey: string; pakkiNavIdx: number };
+			renderPath(path, h(PakkiNotePage, { noteId: post.id }));
+		} else if (reply && path === `/notes/${reply.id}`) {
+			replyBState = window.history.state as { pakkiKey: string; pakkiNavIdx: number };
+			renderPath(path, h(PakkiNotePage, { noteId: reply.id }));
+		}
+	});
+	shell.scrollTop = 240;
+	act(() => renderPath('/', feedNode()));
+	const tick = () => act(() => { for (const cb of raf.splice(0)) cb(window.performance.now()); });
+	const openNote = async (selector = '[data-pakki-note-body]') => {
+		await act(async () => {
+			shell.querySelector(selector)!.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+		});
+	};
+	const popTo = async (
+		targetState: { pakkiKey: string; pakkiNavIdx: number },
+		targetPath: string,
+		node: ReactElement,
+		hasUAVisualTransition = false,
+	) => {
+		moves.length = 0;
+		feedTop = 260;
+		window.history.replaceState(targetState, '', targetPath);
+		await act(async () => {
+			window.dispatchEvent(new window.PopStateEvent('popstate', { state: targetState, hasUAVisualTransition }));
+			renderPath(targetPath, node);
+		});
+	};
+	const finishAtRoot = () => {
+		if ((window.history.state as { pakkiNavIdx?: number } | null)?.pakkiNavIdx !== 0) {
+			window.history.replaceState(feedState, '', '/');
+			window.dispatchEvent(new window.PopStateEvent('popstate', { state: feedState, hasUAVisualTransition: false }));
+		}
+		navigateTo('/', { mode: 'replace' });
+		clearPakkiEdgeSwipeNavigation();
+	};
+	return {
+		moves,
+		tick,
+		openNote,
+		popTo,
+		finishAtRoot,
+		feedNode,
+		getFeedState: () => feedState,
+		getNoteAState: () => noteAState!,
+		getReplyBState: () => replyBState!,
+	};
+}
+
+describe('iOS edge-swipe and router back motion', () => {
+	it('plays return motion once for top-left back button tap near the left edge and for browser back', async () => {
+		const flow = setupRouterNoteFlow();
+		try {
+			await flow.openNote();
+			expect(flow.moves.length).toBeGreaterThan(0);
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			const backBtn = shell.querySelector<HTMLElement>('[data-pakki-back-btn]')!;
+			expect(backBtn).not.toBeNull();
+			dispatchTouchPointer('pointerdown', { clientX: 14, clientY: 24 });
+			dispatchEdgeTouch('touchstart', [{ identifier: 1, clientX: 14, clientY: 24 }]);
+			dispatchTouchPointer('pointerup', { clientX: 14, clientY: 24 });
+			dispatchEdgeTouch('touchend', [{ identifier: 1, clientX: 14, clientY: 24 }]);
+			const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+			act(() => {
+				backBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+			});
+			expect(backSpy).toHaveBeenCalledOnce();
+			backSpy.mockRestore();
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves.length).toBeGreaterThan(0);
+			expect(flow.moves[0]!.el.closest('[data-virtual-item]')?.getAttribute('data-virtual-item')).toBe('original');
+
+			await flow.openNote();
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves.length).toBeGreaterThan(0);
+			expect(flow.moves[0]!.el.closest('[data-virtual-item]')?.getAttribute('data-virtual-item')).toBe('original');
+		} finally {
+			flow.finishAtRoot();
+		}
+	});
+
+	it('skips return animation on PopStateEvent.hasUAVisualTransition while cancelling mid-flight entry and restoring focus', async () => {
+		const flow = setupRouterNoteFlow();
+		try {
+			await flow.openNote('header a[href="/notes/main"]');
+			expect(flow.moves.length).toBeGreaterThan(0);
+			const entryAnim = flow.moves[0]!.animation;
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), true);
+			expect(entryAnim.cancel).toHaveBeenCalledOnce();
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves).toHaveLength(0);
+			const expectedLink = shell.querySelector('[data-virtual-item="original"] header a[href="/notes/main"]');
+			expect(window.document.activeElement).toBe(expectedLink);
+		} finally {
+			flow.finishAtRoot();
+		}
+	});
+
+	it.each([
+		{ label: 'left-edge touchcancel at clientX 0 with nonzero screenX', mode: 'touch' as const, clientX: 0, screenX: 120 },
+		{ label: 'right-edge touchcancel', mode: 'touch' as const, clientX: 382, screenX: 382 },
+		{ label: 'left-edge pointercancel', mode: 'pointer' as const, clientX: 10, screenX: 10 },
+	])('skips return animation on hijacked $label even when hasUAVisualTransition is false', async ({ mode, clientX, screenX }) => {
+		const prevWidth = window.innerWidth;
+		Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+		const flow = setupRouterNoteFlow();
+		try {
+			await flow.openNote();
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			if (mode === 'touch') {
+				dispatchEdgeTouch('touchstart', [{ identifier: 7, clientX, clientY: 220, screenX, screenY: 220 }]);
+				dispatchEdgeTouch('touchcancel', [{ identifier: 7, clientX: clientX + 18, clientY: 222, screenX: screenX + 18, screenY: 222 }]);
+			} else {
+				dispatchTouchPointer('pointerdown', { clientX, clientY: 220, pointerId: 3 });
+				dispatchTouchPointer('pointercancel', { clientX: clientX + 18, clientY: 222, pointerId: 3 });
+			}
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves).toHaveLength(0);
+		} finally {
+			Object.defineProperty(window, 'innerWidth', { value: prevWidth, configurable: true });
+			flow.finishAtRoot();
+		}
+	});
+
+	it('atomically consumes edge-swipe state across chained returns so the next browser back still animates', async () => {
+		const reply: entities.Note = { ...note, id: 'reply', replyId: note.id, text: 'A reply note' };
+		const flow = setupRouterNoteFlow({ post: note, reply });
+		try {
+			await flow.openNote();
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			await act(async () => {
+				await Promise.resolve();
+			});
+			await flow.openNote(`[data-pakki-profile-note="${reply.id}"] [data-pakki-note-open-id="${reply.id}"]`);
+			expect(window.location.pathname).toBe(`/notes/${reply.id}`);
+			expect(flow.getReplyBState().pakkiNavIdx).toBe(2);
+			expect(shell.querySelector(`[data-pakki-note-article="${reply.id}"]`)).not.toBeNull();
+			dispatchEdgeTouch('touchstart', [{ identifier: 9, clientX: 8, clientY: 220 }]);
+			dispatchEdgeTouch('touchcancel', [{ identifier: 9, clientX: 28, clientY: 220 }]);
+			await flow.popTo(flow.getNoteAState(), `/notes/${note.id}`, h(PakkiNotePage, { noteId: note.id }), true);
+			flow.tick();
+			expect(flow.moves).toHaveLength(0);
+
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves.length).toBeGreaterThan(0);
+			expect(flow.moves[0]!.el.closest('[data-virtual-item]')?.getAttribute('data-virtual-item')).toBe('original');
+		} finally {
+			flow.finishAtRoot();
+		}
+	});
+
+	it('does not poison subsequent normal back returns after a cancelled edge-swipe', async () => {
+		let now = 1000;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => now);
+		const flow = setupRouterNoteFlow();
+		try {
+			await flow.openNote();
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			dispatchEdgeTouch('touchstart', [{ identifier: 1, clientX: 10, clientY: 220 }]);
+			dispatchEdgeTouch('touchcancel', [{ identifier: 1, clientX: 24, clientY: 220 }]);
+			const backBtn = shell.querySelector<HTMLElement>('[data-pakki-back-btn]')!;
+			dispatchEdgeTouch('touchstart', [{ identifier: 2, clientX: 14, clientY: 24 }]);
+			dispatchEdgeTouch('touchend', [{ identifier: 2, clientX: 14, clientY: 24 }]);
+			const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+			act(() => {
+				backBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+			});
+			backSpy.mockRestore();
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves.length).toBeGreaterThan(0);
+
+			await flow.openNote();
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			dispatchEdgeTouch('touchstart', [{ identifier: 3, clientX: 10, clientY: 220 }]);
+			dispatchEdgeTouch('touchcancel', [{ identifier: 3, clientX: 24, clientY: 220 }]);
+			now += PAKKI_EDGE_SWIPE_HIJACK_WINDOW_MS + 1;
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves.length).toBeGreaterThan(0);
+
+			await flow.openNote();
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			dispatchEdgeTouch('touchstart', [{ identifier: 4, clientX: 10, clientY: 220 }]);
+			dispatchEdgeTouch('touchcancel', [{ identifier: 4, clientX: 24, clientY: 220 }]);
+			window.dispatchEvent(new window.WheelEvent('wheel'));
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves.length).toBeGreaterThan(0);
+		} finally {
+			flow.finishAtRoot();
+		}
+	});
+
+	it('still animates return after vertical scrolling near the edge or a mid-screen touchcancel', async () => {
+		const flow = setupRouterNoteFlow();
+		try {
+			await flow.openNote();
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			dispatchEdgeTouch('touchstart', [{ identifier: 5, clientX: 12, clientY: 120 }]);
+			dispatchEdgeTouch('touchmove', [{ identifier: 5, clientX: 14, clientY: 165 }]);
+			dispatchEdgeTouch('touchcancel', [{ identifier: 5, clientX: 14, clientY: 165 }]);
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves.length).toBeGreaterThan(0);
+
+			await flow.openNote();
+			flow.moves[0]!.animation.dispatchEvent(new window.Event('finish'));
+			dispatchEdgeTouch('touchstart', [{ identifier: 6, clientX: 120, clientY: 200 }]);
+			dispatchEdgeTouch('touchcancel', [{ identifier: 6, clientX: 140, clientY: 200 }]);
+			await flow.popTo(flow.getFeedState(), '/', flow.feedNode(), false);
+			shell.scrollTop = 240;
+			flow.tick();
+			expect(flow.moves.length).toBeGreaterThan(0);
+		} finally {
+			flow.finishAtRoot();
+		}
 	});
 });

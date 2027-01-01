@@ -5,7 +5,13 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { getPakkiNote, isPakkiNoteDeleted } from '../core/entity-store.js';
-import { PAKKI_EASING, onPakkiMotionInterrupt, shouldAnimatePakki } from '../core/pakki-motion.js';
+import {
+	PAKKI_EASING,
+	initPakkiEdgeSwipeTracker,
+	isPakkiUAVisualTransition,
+	onPakkiMotionInterrupt,
+	shouldAnimatePakki,
+} from '../core/pakki-motion.js';
 import { measurePopoverSafeArea } from '../mfm/morph-popover-portal.js';
 import { PAKKI_CONVERSATION_STEP_LIMIT } from '../note/pakki-note-actions.js';
 import { historyKey } from './pakki-profile-origin.js';
@@ -356,12 +362,13 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 			if (origin.pane) timelineDetail = { history: historyKey(), origin };
 		}
 		if (!origin || !enabled || !ready) return;
+		initPakkiEdgeSwipeTracker();
 		const article = page.current?.querySelector<HTMLElement>(`article[data-pakki-note-article="${CSS.escape(noteId)}"]`);
 		if (!article) return;
 		let disposed = false;
 		let cancel: (() => void) | undefined;
-		const onBack = () => {
-			returnToNote(article, origin, animation);
+		const onBack = (ev: Event) => {
+			returnToNote(article, origin, animation && !isPakkiUAVisualTransition(ev));
 			cancel?.();
 		};
 		window.addEventListener('pakki:before-history-restore', onBack, true);
