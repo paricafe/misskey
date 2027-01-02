@@ -1009,4 +1009,110 @@ describe('HtmlTemplateService', () => {
 			await fastify.close();
 		}
 	});
+
+	test('preserves 4xx status codes with debug logging while keeping 5xx ErrorPage and error logging', async () => {
+		const { rootDir } = await createFixture();
+		await Promise.all([
+			fs.mkdir(path.join(rootDir, 'packages/backend/assets'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'packages/frontend/assets'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/_frontend_dist_'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/_sw_dist_'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/tarball'), { recursive: true }),
+		]);
+
+		const config = {
+			rootDir,
+			version: '2026.12.0',
+			url: 'https://example.com',
+			host: 'example.com',
+			frontendManifestExists: true,
+			frontendEmbedManifestExists: true,
+			pakkiManifestExists: true,
+		};
+		const meta = {
+			name: 'Test',
+			federation: 'all',
+			manifestJsonOverride: '',
+			ugcVisibilityForVisitor: 'all',
+		};
+		const templateService = new HtmlTemplateService(
+			config as never,
+			meta as never,
+			{ packDetailed: vi.fn().mockResolvedValue({ version: '2026.12.0' }) } as never,
+		);
+		const logger = {
+			info: vi.fn(),
+			debug: vi.fn(),
+			error: vi.fn(),
+		};
+		const clientServer = new ClientServerService(
+			config as never,
+			meta as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			templateService,
+			{ logger } as never,
+		);
+
+		const fastify = Fastify();
+		await fastify.register(clientServer.createServer);
+		try {
+			const assetsDir = await fastify.inject({ method: 'GET', url: '/assets/' });
+			expect(assetsDir.statusCode).toBe(403);
+			expect(assetsDir.headers['content-type']).toContain('text/plain');
+			expect(assetsDir.headers['cache-control']).toBe('private, no-cache');
+
+			const pakkiDirRes = await fastify.inject({ method: 'GET', url: '/pakki_vite/' });
+			expect(pakkiDirRes.statusCode).toBe(403);
+			expect(pakkiDirRes.headers['content-type']).toContain('text/plain');
+
+			const badUri = await fastify.inject({ method: 'GET', url: '/assets/%E0%A4%A' });
+			expect(badUri.statusCode).toBe(400);
+
+			const shellSpy = vi.spyOn(templateService, 'getCachedBaseShell');
+			shellSpy.mockRejectedValueOnce(Object.assign(new Error('Bad Request'), { statusCode: 400 }));
+			const badReqRes = await fastify.inject({ method: 'GET', url: '/' });
+			expect(badReqRes.statusCode).toBe(400);
+			expect(badReqRes.headers['content-type']).toContain('text/plain');
+			expect(badReqRes.body).toBe('Bad Request');
+
+			shellSpy.mockRejectedValueOnce(Object.assign(new Error('Not Found'), { statusCode: 404 }));
+			const notFoundRes = await fastify.inject({ method: 'GET', url: '/' });
+			expect(notFoundRes.statusCode).toBe(404);
+			expect(notFoundRes.headers['content-type']).toContain('text/plain');
+			expect(notFoundRes.body).toBe('Not Found');
+
+			expect(logger.error).not.toHaveBeenCalled();
+			expect(logger.debug).toHaveBeenCalled();
+
+			shellSpy.mockRejectedValueOnce(new Error('boom'));
+			const serverErrRes = await fastify.inject({ method: 'GET', url: '/' });
+			expect(serverErrRes.statusCode).toBe(500);
+			expect(serverErrRes.headers['content-type']).toContain('text/html');
+			expect(serverErrRes.headers['cache-control']).toBe('max-age=10, must-revalidate');
+			expect(logger.error).toHaveBeenCalledTimes(1);
+		} finally {
+			templateService.dispose();
+			await fastify.close();
+		}
+	});
 });

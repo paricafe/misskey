@@ -707,7 +707,17 @@ export class ClientServerService {
 
 		fastify.get('*', (_req, reply) => renderBase(reply));
 
-		fastify.setErrorHandler<FastifyError>(async (error, request, reply) => {
+		fastify.setErrorHandler<FastifyError & { status?: unknown }>(async (error, request, reply) => {
+			const rawStatus = typeof error.statusCode === 'number'
+				? error.statusCode
+				: (typeof error.status === 'number' ? error.status : undefined);
+			if (rawStatus !== undefined && Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 500) {
+				this.clientLoggerService.logger.debug?.(`Client error ${rawStatus} in ${request.routeOptions.url}: ${error.message}`);
+				reply.code(rawStatus);
+				reply.header('Cache-Control', 'private, no-cache');
+				reply.header('Content-Type', 'text/plain; charset=utf-8');
+				return await reply.send(error.message || `HTTP ${rawStatus}`);
+			}
 			const errId = randomUUID();
 			this.clientLoggerService.logger.error(`Internal error occurred in ${request.routeOptions.url}: ${error.message}`, {
 				path: request.routeOptions.url,
