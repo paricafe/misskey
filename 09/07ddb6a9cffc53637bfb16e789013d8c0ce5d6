@@ -1,0 +1,950 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "44f7d9c9c1ced209c847783e18894a5d251cce4e",
+  "prompts": {
+    "2c1735549742ecb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eb3-bc05-7a32-80a9-d75ec96d0b5e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 2839,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/runtime/router.ts": {
+          "accepted_lines": 18
+        },
+        "packages/pakki/src/note/PakkiMediaList.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/router.ts": {
+          "accepted_lines": 14
+        },
+        "packages/frontend/src/pages/admin/index.vue": {
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "accepted_lines": 714
+        },
+        "packages/frontend/src/components/MkFoldableSection.vue": {
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/components/MkPullToRefresh.vue": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/PakkiNote.ts": {
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "accepted_lines": 764
+        },
+        "packages/frontend-shared/js/pwa-handoff.ts": {
+          "accepted_lines": 24
+        },
+        "packages/pakki/src/note/PakkiNoteBody.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkPostFormDialog.vue": {
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "accepted_lines": 47
+        },
+        "locales/en-US.yml": {
+          "accepted_lines": 54
+        },
+        "packages/pakki/src/shell/PakkiErrorBoundary.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/emoji/emoji-picker-controller.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/batch5b-routes.ts": {
+          "accepted_lines": 7
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "accepted_lines": 56
+        },
+        "packages/pakki/src/overlays/PakkiTopBanners.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "accepted_lines": 49
+        },
+        "packages/pakki/src/pages/admin/overview/index.ts": {
+          "accepted_lines": 1
+        },
+        "locales/ja-JP.yml": {
+          "accepted_lines": 54
+        },
+        "locales/zh-CN.yml": {
+          "accepted_lines": 54
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss": {
+          "accepted_lines": 247
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "accepted_lines": 234
+        },
+        "packages/pakki/src/overlays/PakkiOverlayHost.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkNote.vue": {
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/ui/PakkiFolder.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "accepted_lines": 107
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "accepted_lines": 24
+        },
+        "packages/pakki/src/boot.tsx": {
+          "accepted_lines": 22
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "accepted_lines": 214
+        },
+        "packages/pakki/src/pages/admin/shared/PakkiAdminShell.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/stream.ts": {
+          "accepted_lines": 21
+        },
+        "packages/frontend-shared/js/persistent-intent-outbox.ts": {
+          "accepted_lines": 12
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "accepted_lines": 31
+        },
+        "packages/frontend/src/components/MkEmojiPickerDialog.vue": {
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-batch5b-config.test.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/router.definition.ts": {
+          "accepted_lines": 4
+        }
+      }
+    },
+    "5979b0c6ff3eb2ba": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b6a9-9e3a-75c0-983b-64ba0f343ff2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1285,
+      "total_deletions": 360,
+      "accepted_lines": 1261,
+      "overriden_lines": 3,
+      "per_file_stats": {
+        "packages/pakki/test/pakki-weak-network.test.ts": {
+          "additions": 88,
+          "deletions": 1,
+          "accepted_lines": 88
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 10,
+          "deletions": 8,
+          "accepted_lines": 10
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/PakkiBlurhashCanvas.ts": {
+          "additions": 3,
+          "deletions": 143,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/weak-network-resilience.test.ts": {
+          "additions": 92,
+          "accepted_lines": 92
+        },
+        "packages/frontend-shared/js/blurhash-pixels.ts": {
+          "additions": 176,
+          "accepted_lines": 176
+        },
+        "packages/frontend-embed/src/components/EmImgWithBlurhash.vue": {
+          "additions": 22,
+          "deletions": 9,
+          "accepted_lines": 22
+        },
+        "packages/frontend/src/workers/test-webgl2.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/workers/draw-blurhash.ts": {
+          "additions": 15,
+          "deletions": 7,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 7,
+          "deletions": 35,
+          "accepted_lines": 7
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 196,
+          "accepted_lines": 193,
+          "overriden_lines": 3
+        },
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "additions": 104,
+          "deletions": 38,
+          "accepted_lines": 95
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "additions": 54,
+          "deletions": 26,
+          "accepted_lines": 54
+        },
+        "packages/frontend-embed/src/workers/test-webgl2.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/blurhash-renderer.test.ts": {
+          "additions": 61,
+          "deletions": 1,
+          "accepted_lines": 60
+        },
+        "packages/frontend-embed/src/workers/draw-blurhash.ts": {
+          "additions": 15,
+          "deletions": 7,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/utility/blurhash-renderer.ts": {
+          "additions": 50,
+          "deletions": 22,
+          "accepted_lines": 48
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 118,
+          "deletions": 11,
+          "accepted_lines": 117
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 7,
+          "deletions": 28,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/router.ts": {
+          "additions": 31,
+          "deletions": 3,
+          "accepted_lines": 31
+        },
+        "packages/pakki/src/runtime/router.ts": {
+          "additions": 27,
+          "deletions": 4,
+          "accepted_lines": 27
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 49,
+          "deletions": 5,
+          "accepted_lines": 49
+        },
+        "packages/frontend-shared/js/worker-multi-dispatch.ts": {
+          "additions": 18,
+          "deletions": 4,
+          "accepted_lines": 14
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 36,
+          "deletions": 4,
+          "accepted_lines": 32
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 98,
+          "accepted_lines": 98
+        }
+      }
+    },
+    "96b912245187f5b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bac4-a0a4-7d12-9679-f567abbd46d5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1893,
+      "overriden_lines": 2,
+      "per_file_stats": {
+        "packages/sw/package.json": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/package.json": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/i-apps-webhooks.ts": {
+          "accepted_lines": 22
+        },
+        "packages/pakki/src/host/registry-sync.ts": {
+          "accepted_lines": 101
+        },
+        "Dockerfile": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/sw.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "accepted_lines": 1
+        },
+        "packages/sw/src/sw.ts": {
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/file/FileServerDriveHandler.ts": {
+          "accepted_lines": 3
+        },
+        "packages/i18n/src/index.ts": {
+          "accepted_lines": 14
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "accepted_lines": 4,
+          "overriden_lines": 2
+        },
+        "deploy/nginx/README.md": {
+          "accepted_lines": 25
+        },
+        "deploy/nginx/api-compression.conf": {
+          "accepted_lines": 6
+        },
+        "scripts/precompress.test.mjs": {
+          "accepted_lines": 37
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/chat.ts": {
+          "accepted_lines": 37
+        },
+        "patches/@fastify__static@11.0.0.patch": {
+          "accepted_lines": 119
+        },
+        "packages/backend/src/server/FileServerService.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/ServerService.ts": {
+          "accepted_lines": 1
+        },
+        "scripts/precompress.mjs": {
+          "accepted_lines": 53
+        },
+        "packages/backend/src/server/api/endpoints/notes-dm.ts": {
+          "accepted_lines": 61
+        },
+        "pnpm-workspace.yaml": {
+          "accepted_lines": 2
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-registry-bulk.test.ts": {
+          "accepted_lines": 152
+        },
+        "packages/backend/src/server/file/RemoteVideoRangeCache.ts": {
+          "accepted_lines": 109
+        },
+        "packages/backend/src/core/DownloadService.ts": {
+          "accepted_lines": 9
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "accepted_lines": 16
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "accepted_lines": 12
+        },
+        "packages/i18n/package.json": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/package.json": {
+          "accepted_lines": 1
+        },
+        "packages/frontend-embed/package.json": {
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "accepted_lines": 4
+        },
+        "packages/sw/src/scripts/create-notification.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/test/unit/server/FileServerService.ts": {
+          "accepted_lines": 91
+        },
+        "packages/backend/src/server/file/FileServerFileResolver.ts": {
+          "accepted_lines": 34
+        },
+        "packages/backend/src/server/file/RemoteVideoRangeCache.test.ts": {
+          "accepted_lines": 126
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "accepted_lines": 22
+        },
+        "packages/backend/src/server/api/endpoints/i/registry/get-all-bulk.test.ts": {
+          "accepted_lines": 42
+        },
+        "packages/backend/src/server/api/endpoints/notes/direct-messages.test.ts": {
+          "accepted_lines": 36
+        },
+        "packages/frontend/src/utility/unified-chat.ts": {
+          "accepted_lines": 28
+        },
+        "packages/sw/src/scripts/lang.ts": {
+          "accepted_lines": 45
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "accepted_lines": 49
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "accepted_lines": 116
+        },
+        "packages/sw/src/scripts/operations.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/unified-chat.test.ts": {
+          "accepted_lines": 56
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "accepted_lines": 155
+        },
+        "packages/frontend-shared/js/network-transport.ts": {
+          "accepted_lines": 284
+        }
+      }
+    },
+    "a58518b885d122cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a838-7453-70d0-89bb-16cae46aeab8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 885,
+      "total_deletions": 62,
+      "accepted_lines": 857,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/test/warmup-scheduler.test.ts": {
+          "additions": 19,
+          "accepted_lines": 19
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 46,
+          "deletions": 13,
+          "accepted_lines": 37
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 42,
+          "deletions": 1,
+          "accepted_lines": 42
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "packages/frontend-shared/js/telemetry/export-format.ts": {
+          "additions": 19,
+          "accepted_lines": 19
+        },
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "additions": 64,
+          "deletions": 20,
+          "accepted_lines": 57
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 52,
+          "accepted_lines": 52
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "additions": 15,
+          "accepted_lines": 15
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 43,
+          "deletions": 1,
+          "accepted_lines": 42
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 60,
+          "accepted_lines": 60
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 94,
+          "accepted_lines": 94
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 20,
+          "deletions": 5,
+          "accepted_lines": 20
+        },
+        "packages/frontend/src/utility/route-warmup.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/reload-suggest.ts": {
+          "additions": 54,
+          "deletions": 16,
+          "accepted_lines": 44
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 167,
+          "deletions": 2,
+          "accepted_lines": 166
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 94,
+          "accepted_lines": 94
+        },
+        "packages/frontend/src/utility/initialize-sw.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 40,
+          "deletions": 1,
+          "accepted_lines": 40
+        },
+        "packages/frontend-shared/js/warmup-scheduler.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/core/pakki-warmup.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 9,
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/runtime/account-ops.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        }
+      }
+    },
+    "be2cf1a2b927feaa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2acf6-2f94-7a52-9630-b9cef59db94b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 852,
+      "total_deletions": 221,
+      "accepted_lines": 824,
+      "overriden_lines": 30,
+      "per_file_stats": {
+        "packages/frontend/test/unit/dom-scroll-anchor.test.ts": {
+          "additions": 46,
+          "accepted_lines": 46
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 140,
+          "deletions": 1,
+          "accepted_lines": 140
+        },
+        "packages/pakki/test/pakki-overlays-components.test.ts": {
+          "additions": 53,
+          "deletions": 1,
+          "accepted_lines": 53
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPicker.ts": {
+          "additions": 12,
+          "deletions": 14,
+          "accepted_lines": 12
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 14,
+          "deletions": 10,
+          "accepted_lines": 14
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 57,
+          "deletions": 22,
+          "accepted_lines": 57
+        },
+        "packages/frontend/test/unit/random-emoji-staging.test.ts": {
+          "additions": 47,
+          "accepted_lines": 47
+        },
+        "packages/frontend/src/components/MkTabs.vue": {
+          "additions": 16,
+          "deletions": 10,
+          "accepted_lines": 16
+        },
+        "packages/frontend/src/components/MkPullToRefresh.vue": {
+          "additions": 30,
+          "deletions": 19,
+          "accepted_lines": 30
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "additions": 7,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/mfm/pakki-instance-morph.module.scss": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/mfm/PakkiMentionGroup.ts": {
+          "additions": 7,
+          "deletions": 4,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/mfm/morph-popover-portal.ts": {
+          "additions": 15,
+          "deletions": 13,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/ui/pakki-profile-motion.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 2,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/components/MkLightbox.item.vue": {
+          "additions": 80,
+          "deletions": 32,
+          "accepted_lines": 69,
+          "overriden_lines": 6
+        },
+        "packages/frontend-shared/js/random-emoji-staging.ts": {
+          "additions": 11,
+          "deletions": 10,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/components/MkVirtualList.vue": {
+          "additions": 23,
+          "deletions": 5,
+          "accepted_lines": 23
+        },
+        "packages/pakki/src/mfm/pakki-mention-group.module.scss": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-mfm-logic.test.ts": {
+          "additions": 42,
+          "accepted_lines": 42
+        },
+        "packages/frontend/src/components/MkSwiper.vue": {
+          "additions": 16,
+          "deletions": 3,
+          "accepted_lines": 15,
+          "overriden_lines": 2
+        },
+        "packages/frontend-shared/js/dom-scroll-anchor.ts": {
+          "additions": 48,
+          "deletions": 17,
+          "accepted_lines": 48
+        },
+        "packages/pakki/src/ui/PakkiVirtualList.ts": {
+          "additions": 38,
+          "deletions": 15,
+          "accepted_lines": 38
+        },
+        "packages/pakki/src/mfm/PakkiInstanceMorphPopover.ts": {
+          "additions": 8,
+          "deletions": 5,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/components/MkModal.vue": {
+          "additions": 41,
+          "deletions": 22,
+          "accepted_lines": 41
+        },
+        "packages/frontend/test/unit/lightbox.test.ts": {
+          "additions": 42,
+          "accepted_lines": 27,
+          "overriden_lines": 21
+        },
+        "packages/frontend/test/unit/virtual-list-component.test.ts": {
+          "additions": 31,
+          "accepted_lines": 31
+        },
+        "packages/frontend/src/components/global/MkPageHeader.tabs.vue": {
+          "additions": 16,
+          "deletions": 10,
+          "accepted_lines": 16
+        },
+        "packages/pakki/src/overlays/compose-viewport.ts": {
+          "additions": 7,
+          "deletions": 4,
+          "accepted_lines": 7
+        }
+      }
+    },
+    "ca7695158707cc2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c135-2160-7323-9703-0c18c52bc200",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1511,
+      "total_deletions": 1672,
+      "accepted_lines": 1502,
+      "overriden_lines": 11,
+      "per_file_stats": {
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 27,
+          "deletions": 3,
+          "accepted_lines": 27
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "additions": 11,
+          "deletions": 30,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 23,
+          "deletions": 2,
+          "accepted_lines": 23
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.ts": {
+          "additions": 39,
+          "deletions": 16,
+          "accepted_lines": 39
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 96,
+          "deletions": 11,
+          "accepted_lines": 91,
+          "overriden_lines": 4
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 13,
+          "deletions": 469,
+          "accepted_lines": 13
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 20,
+          "deletions": 1,
+          "accepted_lines": 20
+        },
+        "packages/pakki/test/pakki-preference-sync.test.ts": {
+          "additions": 114,
+          "deletions": 1,
+          "accepted_lines": 114
+        },
+        "packages/backend/src/misc/same-origin-request.ts": {
+          "additions": 174,
+          "accepted_lines": 174
+        },
+        "packages/pakki/src/runtime/preferences.ts": {
+          "additions": 48,
+          "deletions": 27,
+          "accepted_lines": 48
+        },
+        "packages/frontend/src/utility/boot-timeline-prefetch.ts": {
+          "additions": 48,
+          "deletions": 4,
+          "accepted_lines": 49,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 7,
+          "deletions": 3,
+          "accepted_lines": 5,
+          "overriden_lines": 2
+        },
+        "packages/pakki/test/pakki-timeline-prewarm.test.ts": {
+          "additions": 88,
+          "deletions": 265,
+          "accepted_lines": 88
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "additions": 24,
+          "deletions": 3,
+          "accepted_lines": 24
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 49,
+          "deletions": 534,
+          "accepted_lines": 48
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 142,
+          "accepted_lines": 142
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 68,
+          "accepted_lines": 68
+        },
+        "packages/backend/src/core/entities/UserEntityService.test.ts": {
+          "additions": 102,
+          "accepted_lines": 102
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 76,
+          "deletions": 290,
+          "accepted_lines": 76
+        },
+        "packages/frontend/test/unit/boot-deferred.test.ts": {
+          "additions": 27,
+          "deletions": 1,
+          "accepted_lines": 27
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 20,
+          "accepted_lines": 20
+        },
+        "packages/frontend-shared/js/sw-boot-descriptor.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "additions": 4,
+          "deletions": 3,
+          "accepted_lines": 4
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 37,
+          "accepted_lines": 37
+        },
+        "packages/frontend/public/loader/theme.js": {
+          "additions": 20,
+          "accepted_lines": 20
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 25,
+          "deletions": 4,
+          "accepted_lines": 23,
+          "overriden_lines": 2
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 168,
+          "deletions": 3,
+          "accepted_lines": 168
+        },
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "packages/frontend-shared/js/boot-timeline-prefetch.ts": {
+          "additions": 8,
+          "accepted_lines": 8
+        }
+      }
+    },
+    "e65c6a467af8ce63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2baa8-86d9-7e62-8c6c-96da6a82420f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/timeline-cache.test.ts": {
+          "accepted_lines": 1
+        }
+      }
+    },
+    "e6983d67e091145a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f76-6459-7e72-9f93-09db67e51b47",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 547,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "accepted_lines": 68
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "accepted_lines": 60
+        },
+        "locales/en-US.yml": {
+          "accepted_lines": 18
+        },
+        "locales/ja-JP.yml": {
+          "accepted_lines": 19
+        },
+        "packages/pakki/test/pakki-client-usage-stats.test.ts": {
+          "accepted_lines": 17
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss": {
+          "accepted_lines": 44
+        },
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "accepted_lines": 98
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-overview.module.scss": {
+          "accepted_lines": 42
+        },
+        "locales/zh-CN.yml": {
+          "accepted_lines": 19
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "accepted_lines": 49
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "accepted_lines": 113
+        }
+      }
+    }
+  }
+}
