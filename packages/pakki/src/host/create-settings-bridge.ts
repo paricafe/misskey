@@ -585,6 +585,9 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				}
 				const permission = 'Notification' in window ? Notification.permission : 'unsupported';
 				const swr = await navigator.serviceWorker.ready;
+				if (!swr?.pushManager) {
+					return { supported: false, permission: 'unsupported', registered: false, sendReadMessage: false, endpoint: null };
+				}
 				const sub = await swr.pushManager.getSubscription();
 				const supported = Boolean(inst.swPublickey && acc?.token);
 				if (supported && sub) {
@@ -603,7 +606,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			},
 			subscribe: async () => {
 				const swPublickey = getInstance().swPublickey;
-				if (navigator.serviceWorker == null || !swPublickey) return false;
+				if (typeof window === 'undefined' || navigator.serviceWorker == null || !('PushManager' in window) || !swPublickey) return false;
 				if ('Notification' in window) {
 					let permission = Notification.permission;
 					if (permission === 'default') {
@@ -622,6 +625,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 					}
 				}
 				const swr = await navigator.serviceWorker.ready;
+				if (!swr?.pushManager) return false;
 				try {
 					const subscription = await pakkiPromiseDialog(
 						swr.pushManager.subscribe({
@@ -641,8 +645,10 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				}
 			},
 			unsubscribe: async () => {
-				if (navigator.serviceWorker == null) return false;
+				if (typeof window === 'undefined' || navigator.serviceWorker == null) return false;
+				if (!('PushManager' in window)) return true;
 				const swr = await navigator.serviceWorker.ready;
+				if (!swr?.pushManager) return true;
 				const subscription = await swr.pushManager.getSubscription();
 				if (!subscription) return true;
 				try {
@@ -660,8 +666,9 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				}
 			},
 			updateSendReadMessage: async (next: boolean) => {
-				if (navigator.serviceWorker == null) return false;
+				if (typeof window === 'undefined' || navigator.serviceWorker == null || !('PushManager' in window)) return false;
 				const swr = await navigator.serviceWorker.ready;
+				if (!swr?.pushManager) return false;
 				const subscription = await swr.pushManager.getSubscription();
 				if (!subscription) return false;
 				await pakkiApi('sw/update-registration', { endpoint: subscription.endpoint, sendReadMessage: next });

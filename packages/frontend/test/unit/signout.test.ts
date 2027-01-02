@@ -73,3 +73,24 @@ test('disabled backup does not prevent local cleanup', async () => {
 	expect(localStorage.getItem('account')).toBeNull();
 	expect(mocks.reload).toHaveBeenCalledWith('/');
 });
+
+test('missing pushManager still unregisters service workers and reloads', async () => {
+	const originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+	const unregister = vi.fn().mockResolvedValue(true);
+	Object.defineProperty(navigator, 'serviceWorker', {
+		configurable: true,
+		value: {
+			controller: {},
+			ready: Promise.resolve({ pushManager: undefined }),
+			getRegistrations: vi.fn().mockResolvedValue([{ unregister }]),
+		},
+	});
+	try {
+		await signout();
+		expect(unregister).toHaveBeenCalledOnce();
+		expect(mocks.reload).toHaveBeenCalledWith('/');
+	} finally {
+		if (originalServiceWorker) Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker);
+		else Reflect.deleteProperty(navigator, 'serviceWorker');
+	}
+});

@@ -72,28 +72,33 @@ export async function signout(showWaiting = true) {
 	}
 
 	try {
-		if (navigator.serviceWorker.controller) {
-			const registration = await navigator.serviceWorker.ready;
-			const push = await registration.pushManager.getSubscription();
-			if (push) {
-				await window.fetch(`${apiUrl}/sw/unregister`, {
-					method: 'POST',
-					body: JSON.stringify({
-						endpoint: push.endpoint,
-						auth: encodePushSubscriptionKey(push.getKey('auth')),
-						publickey: encodePushSubscriptionKey(push.getKey('p256dh')),
-					}),
-					headers: {
-						'Content-Type': 'application/json',
-					},
-				});
+		if (navigator.serviceWorker) {
+			try {
+				if (navigator.serviceWorker.controller) {
+					const registration = await navigator.serviceWorker.ready;
+					const push = await registration?.pushManager?.getSubscription?.();
+					if (push) {
+						await window.fetch(`${apiUrl}/sw/unregister`, {
+							method: 'POST',
+							body: JSON.stringify({
+								endpoint: push.endpoint,
+								auth: encodePushSubscriptionKey(push.getKey('auth')),
+								publickey: encodePushSubscriptionKey(push.getKey('p256dh')),
+							}),
+							headers: {
+								'Content-Type': 'application/json',
+							},
+						});
+					}
+				}
+			} catch {
 			}
-		}
 
-		await navigator.serviceWorker.getRegistrations()
-			.then(registrations => {
-				return Promise.all(registrations.map(registration => registration.unregister()));
-			});
+			await navigator.serviceWorker.getRegistrations()
+				.then(registrations => {
+					return Promise.all(registrations.map(registration => registration.unregister()));
+				});
+		}
 	} catch {
 	}
 

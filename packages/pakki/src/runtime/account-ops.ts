@@ -215,25 +215,28 @@ export async function signoutPakki(): Promise<void> {
 
 	try {
 		if (window.navigator?.serviceWorker) {
-			if (window.navigator.serviceWorker.controller) {
-				const registration = await window.navigator.serviceWorker.ready;
-				const push = await registration.pushManager.getSubscription();
-				if (push) {
-					await fetchWithTimeout(
-						`${apiUrl}/sw/unregister`,
-						{
-							method: 'POST',
-							headers: { 'Content-Type': 'application/json' },
-							body: JSON.stringify({
-								endpoint: push.endpoint,
-								auth: encodePushKey(push.getKey('auth')),
-								publickey: encodePushKey(push.getKey('p256dh')),
-							}),
-						},
-						5_000,
-						(input, init) => window.fetch(input, init),
-					);
+			try {
+				if (window.navigator.serviceWorker.controller) {
+					const registration = await window.navigator.serviceWorker.ready;
+					const push = await registration?.pushManager?.getSubscription?.();
+					if (push) {
+						await fetchWithTimeout(
+							`${apiUrl}/sw/unregister`,
+							{
+								method: 'POST',
+								headers: { 'Content-Type': 'application/json' },
+								body: JSON.stringify({
+									endpoint: push.endpoint,
+									auth: encodePushKey(push.getKey('auth')),
+									publickey: encodePushKey(push.getKey('p256dh')),
+								}),
+							},
+							5_000,
+							(input, init) => window.fetch(input, init),
+						);
+					}
 				}
+			} catch {
 			}
 			const registrations = await window.navigator.serviceWorker.getRegistrations();
 			await Promise.all(registrations.map((reg) => reg.unregister()));

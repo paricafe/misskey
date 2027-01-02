@@ -552,7 +552,9 @@ describe('pakki Web Push unregister (Unit 6)', () => {
 			getKey: vi.fn((name: 'auth' | 'p256dh') => (name === 'auth' ? authBytes : p256dhBytes)),
 			unsubscribe: unsubSpy,
 		};
-		const originalServiceWorker = navigator.serviceWorker;
+		const originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+		const originalPushManager = Object.getOwnPropertyDescriptor(window, 'PushManager');
+		Object.defineProperty(window, 'PushManager', { configurable: true, value: class {} });
 		Object.defineProperty(navigator, 'serviceWorker', {
 			configurable: true,
 			value: {
@@ -606,10 +608,41 @@ describe('pakki Web Push unregister (Unit 6)', () => {
 		} finally {
 			handle.dispose();
 			fetchSpy.mockRestore();
-			Object.defineProperty(navigator, 'serviceWorker', {
-				configurable: true,
-				value: originalServiceWorker,
+			if (originalServiceWorker) Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker);
+			else Reflect.deleteProperty(navigator, 'serviceWorker');
+			if (originalPushManager) Object.defineProperty(window, 'PushManager', originalPushManager);
+			else Reflect.deleteProperty(window, 'PushManager');
+		}
+	});
+
+	it('handles missing pushManager safely across pushNotification bridge methods', async () => {
+		const originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+		const originalPushManager = Object.getOwnPropertyDescriptor(window, 'PushManager');
+		Object.defineProperty(window, 'PushManager', { configurable: true, value: class {} });
+		Object.defineProperty(navigator, 'serviceWorker', {
+			configurable: true,
+			value: {
+				ready: Promise.resolve({ pushManager: undefined }),
+			},
+		});
+		const handle = createStandalonePakkiSettingsBridge();
+		try {
+			expect(await handle.bridge.pushNotification.getStatus()).toEqual({
+				supported: false,
+				permission: 'unsupported',
+				registered: false,
+				sendReadMessage: false,
+				endpoint: null,
 			});
+			expect(await handle.bridge.pushNotification.subscribe()).toBe(false);
+			expect(await handle.bridge.pushNotification.unsubscribe()).toBe(true);
+			expect(await handle.bridge.pushNotification.updateSendReadMessage(true)).toBe(false);
+		} finally {
+			handle.dispose();
+			if (originalServiceWorker) Object.defineProperty(navigator, 'serviceWorker', originalServiceWorker);
+			else Reflect.deleteProperty(navigator, 'serviceWorker');
+			if (originalPushManager) Object.defineProperty(window, 'PushManager', originalPushManager);
+			else Reflect.deleteProperty(window, 'PushManager');
 		}
 	});
 });

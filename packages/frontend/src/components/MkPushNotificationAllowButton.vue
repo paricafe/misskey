@@ -72,7 +72,7 @@ const pushSubscription = ref<PushSubscription | null>(null);
 const pushRegistrationInServer = ref<{ state?: string; key?: string; userId: string; endpoint: string; sendReadMessage: boolean; } | undefined>();
 
 async function subscribe() {
-	if (!registration.value || !supported.value || !instance.swPublickey) return;
+	if (!registration.value?.pushManager || !supported.value || !instance.swPublickey) return;
 
 	if ('Notification' in window) {
 		let permission = Notification.permission;
@@ -149,14 +149,14 @@ function urlBase64ToUint8Array(base64String: string): BufferSource {
 	return outputArray;
 }
 
-if (navigator.serviceWorker == null) {
-} else {
+if (navigator.serviceWorker != null && 'PushManager' in window) {
 	navigator.serviceWorker.ready.then(async swr => {
+		if (swr?.pushManager == null) return;
 		registration.value = swr;
 
-		pushSubscription.value = await registration.value.pushManager.getSubscription();
+		pushSubscription.value = await swr.pushManager.getSubscription();
 
-		if (instance.swPublickey && ('PushManager' in window) && $i && $i.token) {
+		if (instance.swPublickey && $i && $i.token) {
 			supported.value = true;
 
 			if (pushSubscription.value) {
