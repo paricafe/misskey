@@ -3,16 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { runViewTransition } from '@@/js/view-transition.js';
+import type { ViewTransitionLike } from '@@/js/view-transition.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 
-let active: ViewTransition | undefined;
+let active: { transition: ViewTransitionLike; settled: Promise<void> } | undefined;
 
 export async function revealPakkiTheme(origin: HTMLElement | undefined, apply: () => void | Promise<void>) {
 	if (typeof window === 'undefined') return apply();
-	// Skipping a transition still runs its update callback. Keep rapid toggles in input order.
 	while (active) {
-		active.skipTransition();
-		await active.finished;
+		const prev = active;
+		prev.transition.skipTransition?.();
+		await prev.settled;
 	}
 
 	const doc = origin?.ownerDocument ?? window.document;
@@ -32,19 +34,25 @@ export async function revealPakkiTheme(origin: HTMLElement | undefined, apply: (
 	root.classList.add('_themeChanging_');
 	const onVisibilityChange = () => {
 		if (doc.hidden) {
-			active?.skipTransition();
+			active?.transition.skipTransition?.();
 		}
 	};
 	doc.addEventListener('visibilitychange', onVisibilityChange);
-	try {
-		active = doc.startViewTransition(async () => { await apply(); });
-		await active.finished;
-	} finally {
+	let currentTransition: ViewTransitionLike | undefined;
+	const cleanup = () => {
 		doc.removeEventListener('visibilitychange', onVisibilityChange);
-		active = undefined;
+		if (active?.transition === currentTransition) active = undefined;
 		root.classList.remove('_themeChanging_');
 		delete root.dataset.pakkiThemeSweep;
 		root.style.removeProperty('--pakki-theme-point');
 		root.style.removeProperty('--pakki-theme-radius');
+	};
+	try {
+		const run = runViewTransition(doc, apply, cleanup);
+		currentTransition = run.transition;
+		active = { transition: run.transition, settled: run.finished.catch(() => {}) };
+		await run.finished;
+	} finally {
+		cleanup();
 	}
 }

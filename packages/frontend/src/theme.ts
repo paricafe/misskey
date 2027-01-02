@@ -9,7 +9,9 @@ import lightTheme from '@@/themes/_light.json5';
 import darkTheme from '@@/themes/_dark.json5';
 import { version } from '@@/js/config.js';
 import { getBuiltinThemes, themeProps, compile } from '@@/js/theme.js';
+import { runViewTransition } from '@@/js/view-transition.js';
 import type { Theme, CompiledTheme } from '@@/js/theme.js';
+import type { ViewTransitionLike } from '@@/js/view-transition.js';
 import { deepClone } from '@/utility/clone.js';
 import { isStorageQuotaError, miLocalStorage } from '@/local-storage.js';
 import type { Keys as LocalStorageKey } from '@/local-storage.js';
@@ -64,6 +66,7 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 	private appliedThemeProps = new Map<string, string>();
 	private appliedColorScheme: string | null = null;
 	private appliedHtmlThemeColor: string | null = null;
+	private activeTransition: ViewTransitionLike | null = null;
 
 	constructor() {
 		super();
@@ -130,26 +133,44 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		if (this.currentTheme == null || this.currentCompiledTheme == null) return;
 
 		if (animate && prefer.s.animation !== false && window.document.startViewTransition != null && window.document.visibilityState === 'visible') {
+			if (this.activeTransition != null) {
+				try {
+					this.activeTransition.skipTransition?.();
+				} catch {
+				}
+			}
 			window.document.documentElement.classList.add('_themeChanging_');
+			let currentTransition: ViewTransitionLike | null = null;
+			const onVisibilityChange = () => {
+				if (window.document.visibilityState === 'hidden') {
+					currentTransition?.skipTransition?.();
+				}
+			};
 			try {
-				const transition = window.document.startViewTransition(async () => {
-					this.updateAttributes();
-					await nextTick();
-				});
-				const onVisibilityChange = () => {
-					if (window.document.visibilityState === 'hidden') {
-						transition.skipTransition();
-					}
-				};
 				window.document.addEventListener('visibilitychange', onVisibilityChange);
-				transition.finished.finally(() => {
-					window.document.removeEventListener('visibilitychange', onVisibilityChange);
-					window.document.documentElement.classList.remove('_themeChanging_');
-					this.emit('themeChanged');
-				});
+				const { transition } = runViewTransition(
+					window.document,
+					async () => {
+						this.updateAttributes();
+						await nextTick();
+					},
+					() => {
+						if (currentTransition == null) return;
+						window.document.removeEventListener('visibilitychange', onVisibilityChange);
+						if (this.activeTransition === currentTransition) {
+							this.activeTransition = null;
+							window.document.documentElement.classList.remove('_themeChanging_');
+						}
+						this.emit('themeChanged');
+					},
+				);
+				currentTransition = transition;
+				this.activeTransition = transition;
 			} catch (err) {
 				console.error(err);
 
+				window.document.removeEventListener('visibilitychange', onVisibilityChange);
+				this.activeTransition = null;
 				window.document.documentElement.classList.remove('_themeChanging_');
 				this.updateAttributes();
 				this.emit('themeChanged');

@@ -111,6 +111,7 @@ import { useRouter } from '@/router.js';
 import { prefer } from '@/preferences.js';
 import { getAccountMenu } from '@/accounts.js';
 import { $i } from '@/i.js';
+import { runViewTransition } from '@@/js/view-transition.js';
 
 const router = useRouter();
 
@@ -150,12 +151,13 @@ watch(store.r.menuDisplay, () => {
 });
 
 function toggleIconOnly() {
-	if (window.document.startViewTransition && prefer.s.animation) {
-		window.document.startViewTransition(() => {
-			store.set('menuDisplay', iconOnly.value ? 'sideFull' : 'sideIcon');
-		});
-	} else {
+	const apply = () => {
 		store.set('menuDisplay', iconOnly.value ? 'sideFull' : 'sideIcon');
+	};
+	if (window.document.startViewTransition != null && prefer.s.animation && window.document.visibilityState === 'visible') {
+		runViewTransition(window.document, apply);
+	} else {
+		apply();
 	}
 }
 

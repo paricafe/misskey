@@ -174,6 +174,68 @@ describe('Pakki theme changes', () => {
 		expect(html.dataset.pakkiThemeSweep).toBeUndefined();
 	});
 
+	it('ignores skipped ViewTransition ready and finished rejections without swallowing callback InvalidStateError', async () => {
+		const rejections: unknown[] = [];
+		const onUnhandled = (ev: PromiseRejectionEvent) => {
+			rejections.push(ev.reason);
+		};
+		window.addEventListener('unhandledrejection', onUnhandled);
+		try {
+			for (const err of [
+				new DOMException('Skipping view transition because document visibility state has become hidden.', 'InvalidStateError'),
+				new DOMException('Transition was skipped', 'AbortError'),
+			]) {
+				Object.defineProperty(doc, 'startViewTransition', {
+					configurable: true,
+					value: vi.fn((update: () => Promise<void>) => {
+						const ready = Promise.reject(err);
+						const updateCallbackDone = Promise.resolve().then(update);
+						const finished = updateCallbackDone.then(() => Promise.reject(err));
+						return { ready, updateCallbackDone, finished, skipTransition: vi.fn() };
+					}),
+				});
+
+				await expect(revealPakkiTheme(undefined, () => {
+					html.dataset.colorScheme = 'dark';
+				})).resolves.toBeUndefined();
+				await new Promise(resolve => setTimeout(resolve, 10));
+				expect(html.classList.contains('_themeChanging_')).toBe(false);
+				expect(html.dataset.pakkiThemeSweep).toBeUndefined();
+				expect(html.style.getPropertyValue('--pakki-theme-point')).toBe('');
+				expect(html.dataset.colorScheme).toBe('dark');
+			}
+
+			Object.defineProperty(doc, 'startViewTransition', {
+				configurable: true,
+				value: vi.fn((update: () => Promise<void>) => {
+					const ready = Promise.reject(new DOMException('Skipping view transition because document visibility state has become hidden.', 'InvalidStateError'));
+					const updateCallbackDone = Promise.resolve().then(update);
+					const finished = updateCallbackDone.then(() => Promise.reject(new DOMException('Transition was skipped', 'AbortError')));
+					return { ready, updateCallbackDone, finished, skipTransition: vi.fn() };
+				}),
+			});
+			systemMode(true);
+			await new Promise(resolve => setTimeout(resolve, 20));
+			expect(html.classList.contains('_themeChanging_')).toBe(false);
+			expect(rejections).toEqual([]);
+
+			const callbackErr = new DOMException('Real DOM state error', 'InvalidStateError');
+			Object.defineProperty(doc, 'startViewTransition', {
+				configurable: true,
+				value: vi.fn((update: () => Promise<void>) => {
+					const updateCallbackDone = Promise.resolve().then(update);
+					const ready = updateCallbackDone.then(() => {});
+					const finished = updateCallbackDone.then(() => {});
+					return { ready, updateCallbackDone, finished, skipTransition: vi.fn() };
+				}),
+			});
+			await expect(revealPakkiTheme(undefined, () => { throw callbackErr; })).rejects.toBe(callbackErr);
+			expect(html.classList.contains('_themeChanging_')).toBe(false);
+		} finally {
+			window.removeEventListener('unhandledrejection', onUnhandled);
+		}
+	});
+
 	it('applies device customCss over stale preference customCss and stays synced on pref updates', () => {
 		try {
 			commitPref('customCss', 'html { tab-size: 12; }');

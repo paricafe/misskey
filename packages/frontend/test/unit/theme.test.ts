@@ -214,6 +214,64 @@ describe('ThemeManager', () => {
 		assert.isNotNull(window.localStorage.getItem('themes:bootDark'));
 	});
 
+	test('ignores skipped ViewTransition ready and finished rejections and cleans up state', async () => {
+		const rejections: unknown[] = [];
+		const onUnhandled = (ev: PromiseRejectionEvent) => {
+			rejections.push(ev.reason);
+		};
+		window.addEventListener('unhandledrejection', onUnhandled);
+		try {
+			for (const err of [
+				new DOMException('Skipping view transition because document visibility state has become hidden.', 'InvalidStateError'),
+				new DOMException('Transition was skipped', 'AbortError'),
+			]) {
+				Object.defineProperty(document, 'startViewTransition', {
+					configurable: true,
+					value: vi.fn((cb: () => Promise<void>) => {
+						const ready = Promise.reject(err);
+						const updateCallbackDone = Promise.resolve().then(cb);
+						const finished = updateCallbackDone.then(() => Promise.reject(err));
+						return { ready, updateCallbackDone, finished, skipTransition: vi.fn() };
+					}),
+				});
+				const { themeManager } = await loadThemeModule();
+				const events: string[] = [];
+				themeManager.on('themeChanged', () => { events.push('themeChanged'); });
+
+				themeManager.updateTheme(primaryTheme, { animate: false });
+				events.length = 0;
+				themeManager.updateTheme(replacementTheme);
+				await new Promise(resolve => setTimeout(resolve, 20));
+				assert.strictEqual(document.documentElement.classList.contains('_themeChanging_'), false);
+				assert.deepStrictEqual(events, ['themeChanged']);
+			}
+			assert.deepStrictEqual(rejections, []);
+		} finally {
+			window.removeEventListener('unhandledrejection', onUnhandled);
+		}
+	});
+
+	test('propagates real update callback errors from runViewTransition while cleaning up ThemeManager state', async () => {
+		const { runViewTransition } = await import('@@/js/view-transition.js');
+		const callbackErr = new Error('update boom');
+		const fakeDoc = {
+			startViewTransition: vi.fn((cb: () => Promise<void>) => {
+				const updateCallbackDone = Promise.resolve().then(cb);
+				const ready = Promise.reject(new DOMException('skipped', 'AbortError'));
+				const finished = updateCallbackDone.then(() => {});
+				return { ready, updateCallbackDone, finished, skipTransition: vi.fn() };
+			}),
+		};
+		const { finished } = runViewTransition(fakeDoc as unknown as Document, () => { throw callbackErr; });
+		let caught: unknown;
+		try {
+			await finished;
+		} catch (err) {
+			caught = err;
+		}
+		assert.strictEqual(caught, callbackErr);
+	});
+
 	test('filters out iOS standalone PWA exit-snapshot and spring-resume pulses while syncing genuine OS switches fast without focus gating', () => {
 		vi.useFakeTimers();
 		const hasFocusSpy = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
