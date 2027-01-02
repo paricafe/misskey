@@ -5,3 +5,11 @@
   "base_commit_sha": "0f618bbb5c99870c9aec157fc289788fb6f0bead",
   "prompts": {}
 }
+
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "50bc34e5bfde0f5127141072581d38dc3a13c2b6",
+  "prompts": {}
+}
