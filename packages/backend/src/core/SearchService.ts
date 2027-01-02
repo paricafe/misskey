@@ -194,16 +194,64 @@ export class SearchService {
 		let edge = startId != null ? this.idService.parse(startId).date.getTime() : Date.now();
 		if (!ascending && opts.rangeEndAt != null) edge = Math.min(edge, opts.rangeEndAt);
 		if (ascending && opts.rangeStartAt != null) edge = Math.max(edge, opts.rangeStartAt);
-		const floor = Math.max(opts.rangeStartAt ?? EARLIEST_SEARCH_WINDOW_TIME, EARLIEST_SEARCH_WINDOW_TIME);
+		const sinceFloor = !ascending && pagination.sinceId != null
+			? this.idService.parse(pagination.sinceId).date.getTime()
+			: EARLIEST_SEARCH_WINDOW_TIME;
+		const floor = Math.max(opts.rangeStartAt ?? EARLIEST_SEARCH_WINDOW_TIME, sinceFloor, EARLIEST_SEARCH_WINDOW_TIME);
 		const ceiling = opts.rangeEndAt ?? Date.now();
 		let span = INITIAL_SEARCH_WINDOW_MS;
+		let denseBoundTime: number | undefined;
 		let batches = 0;
 		let probedRemaining = false;
 
+		const sortIds = (rows: { id: MiNote['id'] }[]) =>
+			rows.map(n => n.id).sort((a, b) => (a > b ? 1 : a < b ? -1 : 0) * (ascending ? 1 : -1));
+		const hydrateIds = async (ids: MiNote['id'][]) => {
+			if (ids.length === 0) return;
+			notes.push(...await query.clone().andWhere('note.id IN (:...searchResultIds)', { searchResultIds: ids }).limit(pagination.limit - notes.length).getMany());
+		};
+
 		try {
 			while (batches < MAX_PGROONGA_SEARCH_BATCHES) {
-				const farTime = ascending ? edge + span : edge - span;
+				const remainingSpan = Math.max(0, ascending ? ceiling - edge : edge - floor);
+				const effectiveSpan = Math.min(span, Math.max(INITIAL_SEARCH_WINDOW_MS, remainingSpan));
+				const farTime = ascending ? edge + effectiveSpan : edge - effectiveSpan;
 				const far = (ascending ? farTime >= ceiling : farTime <= floor) ? undefined : this.idService.gen(farTime);
+
+				if (effectiveSpan > INITIAL_SEARCH_WINDOW_MS) {
+					batches++;
+					const windowProbeMatches = matches.clone();
+					if (cursor != null) windowProbeMatches.andWhere(`note.id ${ascending ? '>' : '<'} :searchCursor`, { searchCursor: cursor });
+					if (far != null) windowProbeMatches.andWhere(`note.id ${ascending ? '<=' : '>='} :searchWindow`, { searchWindow: far });
+
+					const windowCandidates = await this.notesRepository.manager.createQueryBuilder()
+						.addCommonTableExpression(windowProbeMatches, 'matched_note', { materialized: true })
+						.select('matched_note.id', 'id')
+						.from('matched_note', 'matched_note')
+						.limit(batchSize + 1)
+						.getRawMany<{ id: MiNote['id'] }>();
+
+					if (windowCandidates.length > batchSize) {
+						const bound = far != null ? farTime : (ascending ? ceiling : floor);
+						denseBoundTime = denseBoundTime == null
+							? bound
+							: (ascending ? Math.min(denseBoundTime, bound) : Math.max(denseBoundTime, bound));
+						span = Math.max(INITIAL_SEARCH_WINDOW_MS, Math.floor(effectiveSpan / SEARCH_WINDOW_GROWTH));
+						continue;
+					}
+
+					await hydrateIds(sortIds(windowCandidates));
+					if (notes.length >= pagination.limit || far == null) return notes;
+					cursor = far;
+					edge = farTime;
+					if (denseBoundTime != null && (ascending ? edge >= denseBoundTime : edge <= denseBoundTime)) {
+						denseBoundTime = undefined;
+					}
+					span = denseBoundTime != null ? effectiveSpan : effectiveSpan * SEARCH_WINDOW_GROWTH;
+					continue;
+				}
+
+				let windowCandidatesCount = 0;
 				while (batches < MAX_PGROONGA_SEARCH_BATCHES) {
 					batches++;
 					const batchMatches = matches.clone();
@@ -215,8 +263,9 @@ export class SearchService {
 						.select('matched_note.id', 'id').from('matched_note', 'matched_note')
 						.orderBy('matched_note.id', ascending ? 'ASC' : 'DESC').limit(batchSize).getRawMany<{ id: MiNote['id'] }>();
 
+					windowCandidatesCount += candidates.length;
 					if (candidates.length > 0) {
-						notes.push(...await query.clone().andWhere('note.id IN (:...searchResultIds)', { searchResultIds: candidates.map(n => n.id) }).limit(pagination.limit - notes.length).getMany());
+						await hydrateIds(candidates.map(n => n.id));
 						if (notes.length >= pagination.limit) return notes;
 					}
 					if (candidates.length < batchSize) break;
@@ -225,34 +274,36 @@ export class SearchService {
 				if (far == null) return notes;
 				if (!probedRemaining && batches < MAX_PGROONGA_SEARCH_BATCHES) {
 					probedRemaining = true;
-					batches++;
-					const probeLimit = batchSize + 1;
-					const probeMatches = matches.clone()
-						.andWhere(`note.id ${ascending ? '>' : '<'} :searchProbeCursor`, { searchProbeCursor: far })
-						.limit(probeLimit);
-					const probeCandidates = await this.notesRepository.manager.createQueryBuilder()
-						.addCommonTableExpression(probeMatches, 'matched_note', { materialized: true })
-						.select('matched_note.id', 'id')
-						.from('matched_note', 'matched_note')
-						.limit(probeLimit)
-						.getRawMany<{ id: MiNote['id'] }>();
+					if (
+						!ascending
+						&& opts.rangeStartAt == null
+						&& pagination.sinceId == null
+						&& windowCandidatesCount < batchSize
+						&& farTime - floor > INITIAL_SEARCH_WINDOW_MS * SEARCH_WINDOW_GROWTH
+					) {
+						batches++;
+						const probeLimit = batchSize + 1;
+						const probeMatches = matches.clone()
+							.andWhere('note.id < :searchProbeCursor', { searchProbeCursor: far });
+						const probeCandidates = await this.notesRepository.manager.createQueryBuilder()
+							.addCommonTableExpression(probeMatches, 'matched_note', { materialized: true })
+							.select('matched_note.id', 'id')
+							.from('matched_note', 'matched_note')
+							.limit(probeLimit)
+							.getRawMany<{ id: MiNote['id'] }>();
 
-					if (probeCandidates.length <= batchSize) {
-						if (probeCandidates.length > 0) {
-							const sortedIds = probeCandidates
-								.map(n => n.id)
-								.sort((a, b) => (a > b ? 1 : a < b ? -1 : 0) * (ascending ? 1 : -1));
-							notes.push(...await query.clone()
-								.andWhere('note.id IN (:...searchResultIds)', { searchResultIds: sortedIds })
-								.limit(pagination.limit - notes.length)
-								.getMany());
+						if (probeCandidates.length <= batchSize) {
+							await hydrateIds(sortIds(probeCandidates));
+							return notes;
 						}
-						return notes;
 					}
 				}
 				cursor = far;
 				edge = farTime;
-				span *= SEARCH_WINDOW_GROWTH;
+				if (denseBoundTime != null && (ascending ? edge >= denseBoundTime : edge <= denseBoundTime)) {
+					denseBoundTime = undefined;
+				}
+				span = denseBoundTime != null ? effectiveSpan : effectiveSpan * SEARCH_WINDOW_GROWTH;
 			}
 			return notes;
 		} catch (err) {

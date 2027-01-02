@@ -91,13 +91,24 @@ function createPgroongaHarness(allMatchIdsDesc: string[], visibleIds?: ReadonlyS
 				vi.spyOn(target, 'clone').mockImplementation(() => patchQb(origClone()));
 				vi.spyOn(target, 'getMany').mockImplementation(async () => {
 					const [sql, params] = target.getQueryAndParameters();
-					const ids = params.filter((p): p is string => typeof p === 'string' && allMatchIdsDesc.includes(p));
+					const inMatch = sql.match(/IN\s*\(([^)]+)\)/i);
+					const ids = inMatch
+						? [...inMatch[1]!.matchAll(/\$(\d+)/g)].map(m => String(params[Number(m[1]) - 1]))
+						: params.filter((p): p is string => typeof p === 'string' && allMatchIdsDesc.includes(p));
 					hydrationCalls.push(ids);
+					const bounds = parseParamBounds(sql, params);
 					const limitMatch = sql.match(/LIMIT\s+(\d+)/i);
 					const lim = limitMatch ? Number(limitMatch[1]) : ids.length;
 					const asc = /ORDER BY\s+note\.id\s+ASC/i.test(sql) || /ORDER BY\s+"note"\."id"\s+ASC/i.test(sql);
 					const visible = ids
-						.filter(id => visibleIds == null || visibleIds.has(id))
+						.filter(id => {
+							if (visibleIds != null && !visibleIds.has(id)) return false;
+							if (bounds.lowerInclusive != null && id < bounds.lowerInclusive) return false;
+							if (bounds.lowerExclusive != null && id <= bounds.lowerExclusive) return false;
+							if (bounds.upperInclusive != null && id > bounds.upperInclusive) return false;
+							if (bounds.upperExclusive != null && id >= bounds.upperExclusive) return false;
+							return true;
+						})
 						.sort((a, b) => (a > b ? 1 : a < b ? -1 : 0) * (asc ? 1 : -1))
 						.slice(0, lim);
 					return visible.map(id => ({ id } as MiNote));
@@ -225,5 +236,117 @@ describe('SearchService sqlPgroonga adaptive probe and NoteFilterContext', () =>
 		const cteSql = candidateSqlCalls[0]!.sql;
 		expect(cteSql).toMatch(/(?:"note"|note)\.(?:"userHost"|userHost)\s+IS\s+NULL/i);
 		expect(cteSql).toMatch(/(?:"note"|note)\.(?:"visibility"|visibility)\s*!=/i);
+	});
+
+	test('keeps CTEs free of ORDER BY and LIMIT and bounds ordered sorts to at most one day', async () => {
+		const idService = new IdService({ id: 'aid' } as never);
+		const now = Date.now();
+		const dayMs = 86400_000;
+		const idsDesc: string[] = [
+			idService.gen(now - 2 * 3600_000),
+			idService.gen(now - 5 * 3600_000),
+		];
+		for (let i = 0; i < 450; i++) {
+			idsDesc.push(idService.gen(now - (400 * dayMs) - Math.floor((i * 30 * dayMs) / 450)));
+		}
+		idsDesc.sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+		const { service, candidateSqlCalls } = createPgroongaHarness(idsDesc);
+
+		const collected: string[] = [];
+		let untilId: string | undefined;
+		for (let page = 0; page < 4; page++) {
+			const res = await service.searchNote('2025', null, {}, { limit: 10, ...(untilId ? { untilId } : {}) });
+			collected.push(...res.map(n => n.id));
+			untilId = res[res.length - 1]?.id;
+		}
+
+		expect(collected).toEqual(idsDesc.slice(0, 40));
+		expect(new Set(collected).size).toBe(40);
+		expect(candidateSqlCalls.length).toBeGreaterThan(0);
+
+		for (const { sql, params } of candidateSqlCalls) {
+			const ctePart = sql.slice(0, sql.indexOf(') SELECT'));
+			const outerPart = sql.slice(sql.indexOf(') SELECT'));
+			expect(ctePart).not.toMatch(/\bORDER BY\b|\bLIMIT\b/i);
+			if (/\bORDER BY\b/i.test(outerPart)) {
+				const lowers: string[] = [];
+				const uppers: string[] = [];
+				for (const m of ctePart.matchAll(/(?:"note"\."id"|note\.id)\s*(>=|<=|>|<)\s*\$(\d+)/g)) {
+					const val = String(params[Number(m[2]) - 1]);
+					if (m[1] === '>=' || m[1] === '>') lowers.push(val);
+					if (m[1] === '<=' || m[1] === '<') uppers.push(val);
+				}
+				const lower = lowers.sort().at(-1) ?? null;
+				const upper = uppers.sort()[0] ?? null;
+				if (lower != null && upper != null) {
+					const spanMs = idService.parse(upper).date.getTime() - idService.parse(lower).date.getTime();
+					expect(spanMs).toBeLessThanOrEqual(dayMs + 1000);
+				} else {
+					expect(lower).not.toBeNull();
+					expect(now - idService.parse(lower!).date.getTime()).toBeLessThanOrEqual(dayMs + 5000);
+				}
+			}
+		}
+	});
+
+	test('skips open-ended probe when the first day window already reaches batchSize and refills invisible candidates', async () => {
+		const idService = new IdService({ id: 'aid' } as never);
+		const now = Date.now();
+		const visibleOld = [
+			idService.gen(now - 3 * 86400_000),
+			idService.gen(now - 3 * 86400_000 - 10_000),
+		];
+		const invisibleRecent = Array.from({ length: 105 }, (_, i) => idService.gen(now - (i + 1) * 60_000));
+		const allIdsDesc = [...invisibleRecent, ...visibleOld].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+		const { service, candidateSqlCalls } = createPgroongaHarness(allIdsDesc, new Set(visibleOld));
+
+		const res = await service.searchNote('hot-term', null, {}, { limit: 2 });
+
+		expect(res.map(n => n.id)).toEqual(visibleOld);
+		const hasOpenEndedProbe = candidateSqlCalls.some(({ sql }) => {
+			const ctePart = sql.slice(0, sql.indexOf(') SELECT'));
+			const outerPart = sql.slice(sql.indexOf(') SELECT'));
+			return !/\bORDER BY\b/i.test(outerPart) && !/>=/.test(ctePart) && /< \$/.test(ctePart);
+		});
+		expect(hasOpenEndedProbe).toBe(false);
+	});
+
+	test('preserves bounded sinceId/untilId, same-millisecond sinceId, range bounds, and ascending pagination across gaps', async () => {
+		const idService = new IdService({ id: 'aid' } as never);
+		const now = Date.now();
+		const dayMs = 86400_000;
+		const baseTime = now - 500 * dayMs;
+		const sameMsCandidates = [idService.gen(baseTime), idService.gen(baseTime), idService.gen(baseTime)].sort();
+		const sinceId = sameMsCandidates[0]!;
+		const sameMsNewer = sameMsCandidates.slice(1);
+		const cluster = Array.from({ length: 140 }, (_, i) => idService.gen(baseTime + 200 * dayMs + i * 3600_000));
+		const upper = idService.gen(baseTime + 400 * dayMs);
+		const allIdsDesc = [...sameMsCandidates, ...cluster, upper].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+		const { service, candidateSqlCalls } = createPgroongaHarness(allIdsDesc);
+
+		const bounded = await service.searchNote('term', null, {}, { limit: 5, sinceId, untilId: upper });
+		expect(bounded.map(n => n.id)).toEqual([...cluster].reverse().slice(0, 5));
+
+		const sameMsOnly = await service.searchNote(
+			'term',
+			null,
+			{ rangeStartAt: baseTime, rangeEndAt: baseTime + 1000 },
+			{ limit: 10, sinceId, untilId: cluster[0]! },
+		);
+		expect(sameMsOnly.map(n => n.id)).toEqual([...sameMsNewer].reverse());
+
+		candidateSqlCalls.length = 0;
+		const asc = await service.searchNote('term', null, {}, { limit: 5, sinceId });
+		expect(asc.map(n => n.id)).toEqual([...sameMsNewer, ...cluster.slice(0, 3)]);
+		for (const { sql } of candidateSqlCalls) {
+			const ctePart = sql.slice(0, sql.indexOf(') SELECT'));
+			expect(ctePart).not.toMatch(/\bORDER BY\b|\bLIMIT\b/i);
+		}
+		const hasOpenEndedAscProbe = candidateSqlCalls.some(({ sql }) => {
+			const ctePart = sql.slice(0, sql.indexOf(') SELECT'));
+			const outerPart = sql.slice(sql.indexOf(') SELECT'));
+			return !/\bORDER BY\b/i.test(outerPart) && !/<=/.test(ctePart) && /> \$/.test(ctePart);
+		});
+		expect(hasOpenEndedAscProbe).toBe(false);
 	});
 });
