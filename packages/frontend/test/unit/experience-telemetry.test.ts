@@ -482,11 +482,15 @@ describe('frontend-shared experience telemetry', () => {
 		emitError({ target: fakeWindow, message: 'ResizeObserver loop limit exceeded', error: null });
 		emitError({ target: fakeWindow, message: 'Script error.', error: null });
 		emitError({ target: fakeWindow, message: 'Zotero Connector: tab disconnected', filename: 'webkit-masked-url://hidden/:1:1', error: new Error('Zotero Connector: tab disconnected') });
+		emitError({ target: fakeWindow, message: 'Error invoking postMessage: Java object is gone', filename: 'iabjs://123:1:1', error: Object.assign(new Error('Error invoking postMessage: Java object is gone'), { stack: 'at sendDataToNative (iabjs://123:1:11722)' }) });
+		emitError({ target: fakeWindow, message: "ReferenceError: Can't find variable: _AutofillCallbackHandler", error: new ReferenceError("Can't find variable: _AutofillCallbackHandler") });
+		emitError({ target: fakeWindow, message: "TypeError: undefined is not an object (evaluating 'contentScriptData.init_ts')", error: new TypeError("undefined is not an object (evaluating 'contentScriptData.init_ts')") });
 		const extErr = new TypeError('Cannot read properties of null');
 		extErr.stack = 'TypeError: Cannot read properties of null\n    at inject (chrome-extension://abcdefghijklmno/content.js:12:4)';
 		emitError({ target: fakeWindow, message: extErr.message, error: extErr });
 		for (const fn of listeners.get('unhandledrejection') ?? []) {
 			fn({ reason: Object.assign(new Error('Extension fail'), { stack: 'run@moz-extension://1234/bg.js:1:2' }) });
+			fn({ reason: new Error('Invalid call to runtime.sendMessage(). Tab not found.') });
 		}
 		const realErr = new TypeError('{"cookie":"sid=demoC1; auth=demoC2","credential":"demoCred","token":"demo pass phrase","i":"demo456"} Authorization: Token demo789 Cookie: a=1; sid=demo000 /?i=demo999 @a url https://pari.cafe/@alice?i=secret');
 		realErr.stack = 'TypeError: Failed\n    at render (https://pari.cafe/assets/home-Ab12Cd34.js:1:4512)\n    at flush (https://pari.cafe/assets/vue-11223344.js:1:100)';

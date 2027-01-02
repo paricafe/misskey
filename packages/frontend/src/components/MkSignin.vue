@@ -70,6 +70,7 @@ import type { PublicKeyCredentialRequestOptionsJSON, AuthenticationResponseJSON 
 import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
 import type { PwResponse } from '@/components/MkSignin.password.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { markHandledApiDialogBusinessError } from '@/utility/api-dialog-error.js';
 import { showSuspendedDialog } from '@/utility/show-suspended-dialog.js';
 import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
@@ -112,11 +113,11 @@ const credentialRequest = shallowRef<PublicKeyCredentialRequestOptionsJSON | nul
 const passkeyContext = ref('');
 const doingPasskeyFromInputPage = ref(false);
 
-function onPasskeyLogin(): void {
+async function onPasskeyLogin(): Promise<void> {
 	if (browserSupportsWebAuthn()) {
 		doingPasskeyFromInputPage.value = true;
 		waiting.value = true;
-		misskeyApi('signin-with-passkey', {})
+		await misskeyApi('signin-with-passkey', {})
 			.then((res) => {
 				passkeyContext.value = res.context ?? '';
 				credentialRequest.value = res.option;
@@ -124,15 +125,15 @@ function onPasskeyLogin(): void {
 				page.value = 'passkey';
 				waiting.value = false;
 			})
-			.catch(onSigninApiError);
+			.catch(handleSigninApiError);
 	}
 }
 
-function onPasskeyDone(credential: AuthenticationResponseJSON): void {
+async function onPasskeyDone(credential: AuthenticationResponseJSON): Promise<void> {
 	waiting.value = true;
 
 	if (doingPasskeyFromInputPage.value) {
-		misskeyApi('signin-with-passkey', {
+		await misskeyApi('signin-with-passkey', {
 			credential: credential,
 			context: passkeyContext.value,
 		}).then((res) => {
@@ -142,9 +143,9 @@ function onPasskeyDone(credential: AuthenticationResponseJSON): void {
 			}
 			emit('login', res.signinResponse);
 			onLoginSucceeded(res.signinResponse);
-		}).catch(onSigninApiError);
+		}).catch(handleSigninApiError);
 	} else if (userInfo.value != null) {
-		tryLogin({
+		await tryLogin({
 			username: userInfo.value.username,
 			password: password.value,
 			credential: credential,
@@ -269,10 +270,13 @@ async function tryLogin(req: Partial<Misskey.entities.SigninFlowRequest>): Promi
 			});
 		}
 		return res;
-	}).catch((err) => {
-		onSigninApiError(err);
-		return Promise.reject(err);
-	});
+	}).catch(handleSigninApiError);
+}
+
+function handleSigninApiError(err: unknown): never {
+	markHandledApiDialogBusinessError(err);
+	onSigninApiError(err);
+	throw err;
 }
 
 async function onLoginSucceeded(res: Misskey.entities.SigninFlowResponse & { finished: true }) {

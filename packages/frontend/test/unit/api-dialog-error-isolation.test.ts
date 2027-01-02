@@ -15,11 +15,44 @@ import { createVueAppErrorHandler } from '@/utility/api-dialog-error.js';
 
 const mocks = vi.hoisted(() => ({
 	misskeyApi: vi.fn(),
+	resetCaptcha: vi.fn(),
+	showSuspendedDialog: vi.fn(),
+	login: vi.fn(),
 }));
 
 vi.mock('@/utility/misskey-api.js', () => ({
 	misskeyApi: mocks.misskeyApi,
 }));
+
+vi.mock('@/utility/show-suspended-dialog.js', () => ({
+	showSuspendedDialog: mocks.showSuspendedDialog,
+}));
+
+vi.mock('@/accounts.js', () => ({
+	login: mocks.login,
+}));
+
+vi.mock('@/components/MkSignin.input.vue', () => ({
+	default: {
+		name: 'MkSigninInput',
+		emits: ['usernameSubmitted', 'passkeyClick', 'signupClick'],
+		template: '<button data-testid="submit-username" @click="$emit(\'usernameSubmitted\', \'alice\')">next</button>',
+	},
+}));
+vi.mock('@/components/MkSignin.password.vue', () => ({
+	default: {
+		name: 'MkSigninPassword',
+		emits: ['passwordSubmitted'],
+		methods: {
+			resetCaptcha() {
+				mocks.resetCaptcha();
+			},
+		},
+		template: '<button data-testid="submit-password" @click="$emit(\'passwordSubmitted\', { password: \'pw\', captcha: { hCaptchaResponse: null, mCaptchaResponse: null, reCaptchaResponse: null, turnstileResponse: null, testcaptchaResponse: null } })">login</button>',
+	},
+}));
+vi.mock('@/components/MkSignin.totp.vue', () => ({ default: { name: 'MkSigninTotp', template: '<div />' } }));
+vi.mock('@/components/MkSignin.passkey.vue', () => ({ default: { name: 'MkSigninPasskey', template: '<div />' } }));
 
 vi.mock('@/utility/interactive-components.js', () => ({
 	getPostForm: vi.fn(),
@@ -35,6 +68,7 @@ vi.mock('@/components/MkPopupMenu.vue', () => ({ default: { name: 'MkPopupMenu',
 vi.mock('@/components/MkContextMenu.vue', () => ({ default: { name: 'MkContextMenu', template: '<div />' } }));
 
 const os = await import('@/os.js');
+const { default: MkSignin } = await import('@/components/MkSignin.vue');
 
 function collectBeacons() {
 	const beacons: Blob[] = [];
@@ -172,6 +206,148 @@ describe('apiWithDialog business error isolation', () => {
 			expect.objectContaining({
 				errorType: 'TypeError',
 				topFrame: expect.stringContaining('BrokenWidget'),
+			}),
+		]);
+	});
+});
+
+describe('MkSignin 4xx business error isolation', () => {
+	async function mountSignin() {
+		const prevErrorHandler = vi.fn();
+		const rejections: unknown[] = [];
+		const onUnhandled = (ev: PromiseRejectionEvent) => { rejections.push(ev.reason); };
+		window.addEventListener('unhandledrejection', onUnhandled);
+		const root = document.createElement('div');
+		document.body.appendChild(root);
+		const app = createApp(defineComponent({
+			name: 'SigninHost',
+			setup() {
+				return () => h(MkSignin);
+			},
+		}));
+		app.component('MkLoading', { template: '<div data-testid="signin-loading" />' });
+		app.config.errorHandler = createVueAppErrorHandler(recordUiBoundaryCrash, prevErrorHandler);
+		app.mount(root);
+		return {
+			root,
+			prevErrorHandler,
+			rejections,
+			unmount: () => {
+				window.removeEventListener('unhandledrejection', onUnhandled);
+				app.unmount();
+				root.remove();
+			},
+		};
+	}
+
+	afterEach(() => {
+		mocks.misskeyApi.mockReset();
+		mocks.resetCaptcha.mockReset();
+		os.popups.value = [];
+		disposeExperienceTelemetry();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	test('isolates 404 HTTP_404 from RenderBoundary while still showing alert and clearing waiting state', async () => {
+		const finish = collectBeacons();
+		initExperienceTelemetry({ ui: 'classic', apiUrl: '/api', version: '1.2.3', deferCollectors: true });
+		mocks.misskeyApi.mockImplementation((endpoint: string) => {
+			if (endpoint === 'users/show') return Promise.reject({ code: 'NO_SUCH_USER', httpStatus: 404, kind: 'client' });
+			return Promise.reject({
+				id: '6cc579cc-885d-43d8-95c2-b8c7fc963280',
+				code: 'HTTP_404',
+				message: 'HTTP 404',
+				kind: 'client',
+				httpStatus: 404,
+			});
+		});
+
+		const { root, prevErrorHandler, rejections, unmount } = await mountSignin();
+		try {
+			(root.querySelector('[data-testid="submit-username"]') as HTMLButtonElement).click();
+			await new Promise(resolve => setTimeout(resolve, 30));
+			expect(root.querySelector('[data-testid="signin-loading"]')).toBeNull();
+			expect(os.popups.value.length).toBeGreaterThan(0);
+			expect(prevErrorHandler).not.toHaveBeenCalled();
+			expect(rejections).toEqual([]);
+		} finally {
+			unmount();
+		}
+
+		const packets = await finish();
+		expect(packets.flatMap(p => p.crashSamples ?? [])).toEqual([]);
+		expect(packets.flatMap(p => p.counters).filter(c => c.name === 'ui_crash')).toEqual([]);
+	});
+
+	test('isolates 403 NOT_APPROVED on password submit while resetting captcha and waiting state', async () => {
+		const finish = collectBeacons();
+		initExperienceTelemetry({ ui: 'classic', apiUrl: '/api', version: '1.2.3', deferCollectors: true });
+		mocks.misskeyApi.mockImplementation((endpoint: string, req?: { password?: string }) => {
+			if (endpoint === 'users/show') return Promise.resolve({ username: 'alice' });
+			if (endpoint === 'signin-flow' && !req?.password) return Promise.resolve({ finished: false, next: 'password' });
+			return Promise.reject({
+				id: '5d1c0b3e-8f2a-4c6d-9e7b-3a4f1b2c8d90',
+				code: 'NOT_APPROVED',
+				message: 'The account has not been approved by an admin yet. Try again later.',
+				kind: 'client',
+				httpStatus: 403,
+			});
+		});
+
+		const { root, prevErrorHandler, rejections, unmount } = await mountSignin();
+		try {
+			(root.querySelector('[data-testid="submit-username"]') as HTMLButtonElement).click();
+			await new Promise(resolve => setTimeout(resolve, 30));
+			const pwBtn = root.querySelector('[data-testid="submit-password"]') as HTMLButtonElement;
+			expect(pwBtn).toBeTruthy();
+			mocks.resetCaptcha.mockClear();
+			pwBtn.click();
+			await new Promise(resolve => setTimeout(resolve, 30));
+			expect(mocks.resetCaptcha).toHaveBeenCalledTimes(1);
+			expect(root.querySelector('[data-testid="signin-loading"]')).toBeNull();
+			expect(os.popups.value.length).toBeGreaterThan(0);
+			expect(prevErrorHandler).not.toHaveBeenCalled();
+			expect(rejections).toEqual([]);
+		} finally {
+			unmount();
+		}
+
+		const packets = await finish();
+		expect(packets.flatMap(p => p.crashSamples ?? [])).toEqual([]);
+		expect(packets.flatMap(p => p.counters).filter(c => c.name === 'ui_crash')).toEqual([]);
+	});
+
+	test('still reports 500 INTERNAL_ERROR from MkSignin to RenderBoundary', async () => {
+		const finish = collectBeacons();
+		initExperienceTelemetry({ ui: 'classic', apiUrl: '/api', version: '1.2.3', deferCollectors: true });
+		mocks.misskeyApi.mockImplementation((endpoint: string) => {
+			if (endpoint === 'users/show') return Promise.reject({ code: 'NO_SUCH_USER', httpStatus: 404, kind: 'client' });
+			return Promise.reject({
+				id: 'err-500',
+				code: 'INTERNAL_ERROR',
+				message: 'Internal error',
+				kind: 'server',
+				httpStatus: 500,
+			});
+		});
+
+		const { root, prevErrorHandler, unmount } = await mountSignin();
+		try {
+			(root.querySelector('[data-testid="submit-username"]') as HTMLButtonElement).click();
+			await new Promise(resolve => setTimeout(resolve, 30));
+			expect(root.querySelector('[data-testid="signin-loading"]')).toBeNull();
+			expect(os.popups.value.length).toBeGreaterThan(0);
+			expect(prevErrorHandler).toHaveBeenCalledTimes(1);
+		} finally {
+			unmount();
+		}
+
+		const packets = await finish();
+		expect(packets.flatMap(p => p.crashSamples ?? [])).toEqual([
+			expect.objectContaining({
+				errorType: 'RenderBoundary',
+				message: 'INTERNAL_ERROR: Internal error',
 			}),
 		]);
 	});

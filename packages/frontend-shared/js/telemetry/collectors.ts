@@ -487,21 +487,21 @@ export function startScrollJankCollector(cb: Pick<CollectorCallbacks, 'recordHis
 }
 
 const IGNORED_WINDOW_ERROR_RE = /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i;
-const EXTENSION_ORIGIN_RE = /(?:chrome|moz|safari|safari-web)-extension:\/\/|webkit-masked-url:\/\//i;
-const EXTENSION_MESSAGE_PREFIX_RE = /^Zotero Connector:/i;
+const EXTENSION_ORIGIN_RE = /(?:chrome|moz|safari|safari-web)-extension:\/\/|webkit-masked-url:\/\/|iabjs:\/\//i;
+const EXTENSION_MESSAGE_RE = /^Zotero Connector:|Invalid call to runtime\.sendMessage\(\)|\b_AutofillCallbackHandler\b|\bcontentScriptData\.init_ts\b/i;
 
 function isBrowserExtensionError(err: unknown, fallbackMessage: string, filename?: string): boolean {
 	if (filename && EXTENSION_ORIGIN_RE.test(filename)) return true;
-	if (fallbackMessage && (EXTENSION_ORIGIN_RE.test(fallbackMessage) || EXTENSION_MESSAGE_PREFIX_RE.test(fallbackMessage))) {
+	if (fallbackMessage && (EXTENSION_ORIGIN_RE.test(fallbackMessage) || EXTENSION_MESSAGE_RE.test(fallbackMessage))) {
 		return true;
 	}
 	if (!err) return false;
 	if (typeof err === 'string') {
-		return EXTENSION_ORIGIN_RE.test(err) || EXTENSION_MESSAGE_PREFIX_RE.test(err);
+		return EXTENSION_ORIGIN_RE.test(err) || EXTENSION_MESSAGE_RE.test(err);
 	}
 	if (typeof err === 'object') {
 		const rec = err as { message?: unknown; stack?: unknown; fileName?: unknown; sourceURL?: unknown };
-		if (typeof rec.message === 'string' && (EXTENSION_ORIGIN_RE.test(rec.message) || EXTENSION_MESSAGE_PREFIX_RE.test(rec.message))) {
+		if (typeof rec.message === 'string' && (EXTENSION_ORIGIN_RE.test(rec.message) || EXTENSION_MESSAGE_RE.test(rec.message))) {
 			return true;
 		}
 		if (typeof rec.stack === 'string' && EXTENSION_ORIGIN_RE.test(rec.stack)) return true;
